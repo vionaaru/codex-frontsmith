@@ -25,6 +25,10 @@ Frontsmith распространяется по лицензии MIT (`LICENSE`
 - **certifi** и **tqdm** частично распространяются по MPL-2.0: файлы включены без изменений, исходный код доступен в самих wheels.
 - Веса NER — опубликованная модель Hugging Face указанной ревизии без изменений. В исходном NOTICE pii-guard сказано, что веса распространяются отдельно от pii-guard: Frontsmith распространяет их сам на условиях Apache-2.0 модели, с её LICENSE.
 
+## Офисная панель и приложение для Windows
+
+Панель использует A2UI Lit и Web Core (Apache-2.0), Lit (BSD-3-Clause), Zod (MIT), PDF.js (Apache-2.0), fflate (MIT) и @napi-rs/canvas (MIT). Версии зафиксированы в package-lock.json. Сборка Windows включает Node.js 24.22.1, Codex CLI 0.172.0 (Apache-2.0) и Tauri 2 (Apache-2.0 или MIT). Лицензии Node.js с атрибуцией его составляющих, Codex и веб-рендерера поставляются в каталоге office/licenses, лицензии серверных зависимостей — в office/node_modules. Версии Rust-зависимостей указаны в desktop/src-tauri/Cargo.lock. WebView2 Runtime распространяется Microsoft на условиях лицензии Microsoft Edge WebView2 Runtime.
+
 ## Python wheels
 
 | Пакет | Версия | Лицензия |

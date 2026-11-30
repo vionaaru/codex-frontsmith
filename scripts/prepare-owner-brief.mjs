@@ -4,7 +4,7 @@ import { businessPath, businessRoot, businessWebsiteRoot } from "./lib/paths.mjs
 
 const root = businessRoot();
 const business = await readBusinessProfile();
-const activityDir = path.join(root, "activity");
+const activityDir = path.join(process.env.FRONTSMITH_DRAFT_ROOT ?? root, "activity");
 const output = path.join(activityDir, "owner-brief.md");
 
 await mkdir(activityDir, { recursive: true });

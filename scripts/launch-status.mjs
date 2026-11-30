@@ -36,7 +36,7 @@ const placeholders = [
 const readyCount = results.filter((item) => item.ready).length;
 const contactDelivery = contactDeliveryStatus();
 const status = launchStatus({ business, results, readyCount, placeholders, contactDelivery });
-const output = path.join(root, "launch", "launch-status.md");
+const output = path.join(process.env.FRONTSMITH_DRAFT_ROOT ?? root, "launch", "launch-status.md");
 await writeFile(output, status);
 
 console.log(`Статус запуска сохранён: ${output}`);

@@ -85,7 +85,7 @@ class RateLimiter {
 // allowedHosts — значения Host, под которыми сайт открыт локально (защита от DNS rebinding);
 // Origin, если браузер его прислал, должен совпадать с http://<Host>
 // booking — BookingDesk или null, если запись через чат не подключена
-export function createWebChannel({ core, booking = null, allowedHosts, limits = LIMITS, now = () => Date.now(), log = () => {} }) {
+export function createWebChannel({ core, booking = null, getBooking = () => booking, allowedHosts, limits = LIMITS, now = () => Date.now(), log = () => {} }) {
   const limiter = new RateLimiter(now);
   let turnsInFlight = 0;
 
@@ -151,7 +151,8 @@ export function createWebChannel({ core, booking = null, allowedHosts, limits = 
     const body=await readJson(req);
     const conversation = authorized(req, body);
     if(body.offerId!==undefined&&(typeof body.offerId!=='string'||body.offerId.length>100))throw new ChannelError(400,'invalid_request','Некорректный идентификатор формы');
-    try { json(res,200,{offer:booking?await booking.pending(conversation.id,body.offerId??null):null}); }
+    const desk=getBooking();
+    try { json(res,200,{offer:desk?await desk.pending(conversation.id,body.offerId??null):null}); }
     catch(error){if(error instanceof BookingError)throw new ChannelError(error.status,error.code,error.message);throw error;}
   }
 
@@ -159,7 +160,8 @@ export function createWebChannel({ core, booking = null, allowedHosts, limits = 
   async function bookingConfirm(req, res) {
     const body = await readJson(req);
     const conversation = authorized(req, body);
-    if (!booking) throw new ChannelError(404, "booking_unavailable", "Запись через чат не подключена");
+    const desk=getBooking();
+    if (!desk) throw new ChannelError(404, "booking_unavailable", "Запись через чат не подключена");
     limit(`booking:${conversation.id}`, limits.bookingsPerConversation);
     const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max + 1) : "");
     const name = text(body.name, 200);
@@ -167,12 +169,12 @@ export function createWebChannel({ core, booking = null, allowedHosts, limits = 
     if (!name || name.length > 200) throw new ChannelError(400, "invalid_contact", "Укажите имя");
     if (!phone || phone.length > 40) throw new ChannelError(400, "invalid_contact", "Укажите телефон");
     try {
-      const offer = await booking.confirm(conversation.id, { offerId: String(body.offerId ?? ""), start: typeof body.start === "string" ? body.start : undefined, name, phone, consent: body.consent === true });
+      const offer = await desk.confirm(conversation.id, { offerId: String(body.offerId ?? ""), start: typeof body.start === "string" ? body.start : undefined, name, phone, consent: body.consent === true });
       json(res, 200, { offer });
     } catch (error) {
       if (!(error instanceof BookingError)) throw error;
       log({ event: "booking_rejected", conversation: conversation.id, code: error.code });
-      const offer = ["slot_unavailable", "offer_changed"].includes(error.code) ? await booking.pending(conversation.id,body.offerId) : null;
+      const offer = ["slot_unavailable", "offer_changed"].includes(error.code) ? await desk.pending(conversation.id,body.offerId) : null;
       throw new ChannelError(error.status, error.code, error.message, undefined, offer ? { offer } : {});
     }
   }

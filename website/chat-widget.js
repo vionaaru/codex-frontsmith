@@ -363,7 +363,7 @@
     if (!options.length) {
       slots.appendChild(el("p", { text: "Свободного времени для этой услуги сейчас нет. Напишите AI-помощнику, чтобы подобрать другую дату" }));
     }
-    var selected = options.some(function (option) { return option.start === offer.start; }) ? offer.start : options.length ? options[0].start : null;
+    var selected = options.some(function (option) { return option.start === offer.start; }) ? offer.start : null;
     options.forEach(function (option) {
       var radio = el("input", { type: "radio", name: "start", value: option.start });
       radio.checked = option.start === selected;

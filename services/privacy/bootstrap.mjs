@@ -161,7 +161,7 @@ if (process.platform === "win32") {
   const check = spawnSync("powershell.exe", [
     "-NoProfile", "-NonInteractive", "-Command",
     "Get-ChildItem -LiteralPath $env:FS_VENV -Filter *.dll | ForEach-Object { $s = Get-AuthenticodeSignature -LiteralPath $_.FullName; if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { $_.Name } }"
-  ], { env: { ...process.env, FS_VENV: paths.env }, encoding: "utf8" });
+  ], { env: { ...process.env, FS_VENV: paths.env, PSModulePath: path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "Modules") }, encoding: "utf8" });
   const unsigned = check.stdout.trim();
   if (check.status !== 0 || unsigned) fail(`DLL в ${paths.env} без действительной подписи Microsoft: ${unsigned || check.stderr.trim()}`);
   console.log("  MSVC runtime: подпись Microsoft проверена");

@@ -9,7 +9,7 @@ const goal =
 const connector = readArg("--connector") ?? "Google Calendar";
 const root = businessRoot();
 const business = await readBusinessProfile();
-const outputDir = path.join(root, "extensions");
+const outputDir = path.join(process.env.FRONTSMITH_DRAFT_ROOT ?? root, "extensions");
 const file = path.join(outputDir, `${slugify(capability)}-extension-plan.md`);
 
 await mkdir(outputDir, { recursive: true });

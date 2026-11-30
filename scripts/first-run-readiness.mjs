@@ -5,7 +5,7 @@ import { businessPath, businessRoot } from "./lib/paths.mjs";
 const root = businessRoot();
 const business = await readBusinessProfile();
 const findings = buildFindings(business);
-const output = businessPath("launch", "first-run-readiness.md");
+const output = path.join(process.env.FRONTSMITH_DRAFT_ROOT ?? root, "launch", "first-run-readiness.md");
 
 await writeFile(output, renderReadiness({ business, findings }));
 

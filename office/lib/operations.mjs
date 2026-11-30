@@ -419,6 +419,16 @@ export function setServicePrice(ctx, { code, priceKopecks, demoPrice, revision }
   });
 }
 
+export function setServiceDescription(ctx, { code, description, revision }) {
+  return run(ctx, (at) => {
+    const service = serviceByCode(ctx, code);
+    const next = required(description, "описание услуги");
+    update(ctx, "services", service, { description: next }, at, revision);
+    event(ctx, at, { entityType: "service", entityId: service.id, action: "description_changed", summary: `Обновлены условия услуги «${service.name}»` });
+    return { id: service.id, code, description: next };
+  });
+}
+
 export function setServiceActive(ctx, { code, active, revision }) {
   return run(ctx, (at) => {
     const service = serviceByCode(ctx, code);

@@ -252,7 +252,7 @@ try {
       assert.equal(response.status, 200, `${route}: ${JSON.stringify(response.body)}`);
     }
     assert.deepEqual((await api("GET", "/api/services")).body.data, [], "демонстрационных услуг нет");
-    for (const file of ["/", "/app.js", "/styles.css"]) assert.equal((await fetch(`http://127.0.0.1:${ports.office}${file}`)).status, 200, file);
+    for (const file of ["/", "/panel.js", "/workspace.css", "/panel.css", "/styles.css"]) assert.equal((await fetch(`http://127.0.0.1:${ports.office}${file}`)).status, 200, file);
     assert.doesNotMatch(await (await fetch(`http://127.0.0.1:${ports.office}/`)).text(), /автосервис/i);
   });
 
@@ -277,6 +277,28 @@ try {
     assert.deepEqual(found.body.data.map((row) => row.id), [clientId]);
     const updated = await api("PATCH", `/api/customers/${clientId}`, { notes: "Синтетическая заметка", version: card.body.data.contact.version });
     assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  });
+
+  await check("панель с реальными локальными службами: обращение → ответ → смета → журнал", async () => {
+    async function runPanel(section,operation,args) {
+      const state=(await api("GET","/api/panel/state?tab="+section)).body.data;
+      const call=(kind,params)=>api("POST","/api/panel/action",{kind,tab:section,topic:state.topic,requestId:crypto.randomUUID(),...params});
+      const preview=await call("preview",{operation,args});
+      assert.equal(preview.status,200,JSON.stringify(preview.body));
+      const applied=await call("apply",{proposal:preview.body.data.id});
+      assert.equal(applied.status,200,JSON.stringify(applied.body));
+      return applied.body.data;
+    }
+    const inquiry=await runPanel("work","inquiry.create",{customerId:clientId,description:"Синтетический запрос для проверки панели"});
+    assert.ok(inquiry.record);
+    await runPanel("work","reply",{id:inquiry.record,project:"Проверка услуги",notes:"Уточнить объём"});
+    const estimate=await runPanel("estimates","estimate",{id:inquiry.record,project:"Проверка услуги",scope:"Осмотр и согласование"});
+    assert(estimate.files.some(f=>f.startsWith("estimates/")));
+    for(const [section,action,args] of [["company","readiness",{}],["overview","brief",{}],["launch","launch",{}],
+      ["extensions","extension",{capability:"Напоминание",goal:"Собрать требования",connector:"Офис"}],
+      ["settings","dryrun",{title:"Пробный ответ",target:"Учебный получатель",evidence:"Синтетическая задача"}]])await runPanel(section,action,args);
+    const journal=(await api("GET","/api/panel/state?tab=journal")).body.data;
+    assert(journal.views.some(v=>v.createSurface.components.some(c=>c.component==="OfficeJournal"&&c.config.includes("Подготовить смету"))));
   });
 
   await check("PII первого клиента — в crmkit, связь client_id ↔ контакт сохранена", async () => {

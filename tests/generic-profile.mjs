@@ -19,6 +19,7 @@ const testRoot = await mkdtemp(path.join(os.tmpdir(), "frontsmith-generic-"));
 const root = path.join(testRoot, "business");
 const data = path.join(testRoot, "data");
 process.env.FRONTSMITH_BUSINESS_ROOT = root;
+process.env.FRONTSMITH_DATA_ROOT = data;
 process.env.FRONTSMITH_ACTOR = "тест";
 const { useFakeCrm } = await import("../services/crm/testing/fake-crmkit.mjs");
 const fakeCrm = await useFakeCrm(data);
@@ -131,7 +132,10 @@ try {
     await check("статика панели нейтральна, отраслевые разделы скрываются по модулям", async () => {
       const html = await (await fetch(`${base}/`)).text();
       assert.doesNotMatch(html, /автосервис/i);
-      assert.match(html, /data-nav-module="work-results"/);
+      assert.match(html, /<a2ui-surface id="workspace"/);
+      const state = (await api("GET", "/api/panel/state?tab=company")).body.data;
+      const nav = state.views.find(v => v.createSurface.surfaceId === "navigation");
+      assert.ok(!JSON.parse(nav.createSurface.components[0].config).tabs.some(t => t.id === "results"));
       assert.match(html, /data-booking-notice hidden/);
       const app = await (await fetch(`${base}/app.js`)).text();
       for (const module of ["vehicles", "work-orders", "work-results"]) assert.match(app, new RegExp(`has\\("${module}"\\)`));

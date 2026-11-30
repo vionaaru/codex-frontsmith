@@ -1,7 +1,7 @@
 // Панель офиса. Бизнес-данные — только чтение из локального GET API, обновление обычным polling.
 // Карточки клиентов создаются и редактируются здесь: сервер передаёт их в CustomerProvider (CRM)
 const POLL_MS = 20000;
-const main = document.querySelector("#main");
+let main = null;
 const state = { meta: null, route: null, results: null, hasData: false, lastOk: null, seq: 0, loading: false };
 
 // Категории услуг — из словаря бизнес-профиля (/api/meta → vocabulary.serviceCategories)
@@ -118,7 +118,7 @@ const views = {
   inquiry: { nav: "work", endpoint: (p, id) => `/api/inquiries/${id}`, render: renderInquiry },
   order: { nav: "work", module: "work-orders", endpoint: (p, id) => `/api/orders/${id}`, render: renderOrder },
   tasks: { nav: "tasks", title: "Задачи", intro: () => `Следующие действия по обращениям${has("work-orders") ? " и заказам" : ""}`, controls: taskControls, endpoint: (p) => `/api/tasks?${pick(p, ["q", "due"], { status: "open" })}`, render: renderTasks },
-  services: { nav: "services", title: "Услуги и цены", intro: "Каталог из базы офиса. Сайт берёт прайс из этого же каталога при npm run update:website", controls: serviceControls, endpoint: (p) => `/api/services?${pick(p, ["q", "category", "active"])}`, render: renderServices },
+  services: { nav: "services", title: "Услуги и цены", intro: "Цены и условия компании. Для сайта обновите черновик в разделе «Сайт и бренд»", controls: serviceControls, endpoint: (p) => `/api/services?${pick(p, ["q", "category", "active"])}`, render: renderServices },
   schedule: { nav: "schedule", title: "Расписание", intro: () => `Записи на время из локальной базы${bookingSynced() ? ". Внешний Booking Flow сюда не синхронизируется" : ""}. Предварительные записи с сайта подтверждаются или отклоняются здесь`, controls: scheduleControls, endpoint: (p) => `/api/schedule?${pick(p, ["from", "status"], { days: "7" })}`, render: renderSchedule },
   dialogs: { nav: "dialogs", title: "Диалоги", intro: "Разговоры посетителей сайта с AI-помощником. Сверху — те, где посетитель ждёт сотрудника", controls: dialogControls, endpoint: (p) => `/api/conversations?${pick(p, ["status"])}`, render: renderDialogs },
   // Страница диалога не перерисовывается общим обновлением: ответ сотрудника не теряется,
@@ -192,11 +192,14 @@ async function load({ focus = false } = {}) {
     state.meta = meta.data;
     applyMeta(meta.data, payload.meta);
     state.results.replaceChildren(view.render(payload.data, payload.meta));
+    const record=route.params.get("record");
+    if(record&&state.focusedRecord!==location.hash){const target=state.results.querySelector(`[data-record="${CSS.escape(record)}"]`);if(target){target.focus();target.scrollIntoView({block:"center"});state.focusedRecord=location.hash;}}
+    if(!record)state.focusedRecord=null;
     main.classList.remove("stale");
     state.hasData = true;
     state.lastOk = new Date();
     setSync("ok");
-    if (focus) (main.querySelector("h1") ?? main).focus({ preventScroll: true });
+    if (focus && document.activeElement === document.body) (main.querySelector("h1") ?? main).focus({ preventScroll: true });
   } catch (error) {
     if (seq !== state.seq) return;
     setSync("error", error);
@@ -216,7 +219,7 @@ function applyMeta(meta) {
   document.querySelector("[data-booking-notice]").hidden = !business?.booking_url;
   for (const link of document.querySelectorAll("[data-nav-module]")) link.hidden = !has(link.dataset.navModule);
   const work = document.querySelector('[data-nav="work"]');
-  if (work) work.textContent = has("work-orders") ? "Обращения и заказы" : "Обращения";
+
 }
 
 function setSync(status, error) {
@@ -261,11 +264,12 @@ function panel(title, items, empty, link) {
     items.length ? el("ul", { class: "rows" }, items.map((item) => el("li", {}, item))) : el("p", { class: "empty" }, empty));
 }
 
-function row({ href, title, side, sub }) {
-  return el(href ? "a" : "div", { class: "row", href }, el("span", { class: "row-title" }, title), el("span", { class: "row-side" }, side), sub ? el("span", { class: "row-sub" }, sub) : null);
+function row({ href, title, side, sub, record }) {
+  return el(href ? "a" : "div", { class: "row", href, "data-record":record, tabindex:record?"-1":undefined }, el("span", { class: "row-title" }, title), el("span", { class: "row-side" }, side), sub ? el("span", { class: "row-sub" }, sub) : null);
 }
 
 const taskRow = (task) => row({
+  record:task.id,
   href: task.work_order_id ? `#/orders/${task.work_order_id}` : task.inquiry_id ? `#/inquiries/${task.inquiry_id}` : null,
   title: task.title,
   side: [demoBadge(task), dueBadge(task), badge("task", task.status)],
@@ -273,6 +277,7 @@ const taskRow = (task) => row({
 });
 
 const appointmentRow = (item) => row({
+  record:item.id,
   href: item.work_order_id ? `#/orders/${item.work_order_id}` : `#/inquiries/${item.inquiry_id}`,
   title: `${fmtDateTime(item.starts_at)}–${fmtTime(item.ends_at)} · ${item.customer_name ?? "клиент не указан"}`,
   side: [demoBadge(item), badge("appointment", item.status)],
@@ -692,17 +697,17 @@ function serviceControls(params) {
 }
 
 function renderServices(rows) {
-  if (!rows.length) return el("p", { class: "empty panel" }, state.route.params.toString() ? "Под фильтр услуг не попало" : "Каталог услуг пуст. Добавьте услуги в профиль компании (business.json) и выполните npm run office:import");
+  if (!rows.length) return el("p", { class: "empty panel" }, state.route.params.toString() ? "Под фильтр услуг не попало" : "В каталоге пока нет услуг. Нажмите «Добавить услугу», чтобы внести первую.");
   return el("div", {},
     el("div", { class: "table-wrap" }, el("table", { class: "stack" },
       el("thead", {}, el("tr", {}, el("th", {}, "Услуга"), el("th", {}, "Категория"), el("th", { class: "num" }, "Цена"), el("th", { class: "num" }, "Время"), el("th", {}, "Статус"))),
-      el("tbody", {}, rows.map((s) => el("tr", {},
-        el("td", { class: "wide" }, el("strong", {}, s.name), el("div", { class: "note" }, has("work-orders") ? `${s.code} · в заказах: ${s.order_item_count}, в обращениях: ${s.inquiry_count}` : `${s.code} · в обращениях: ${s.inquiry_count}`)),
+      el("tbody", {}, rows.map((s) => el("tr", {"data-record":s.id,tabindex:"-1"},
+        el("td", { class: "wide" }, el("strong", {}, s.name), s.description ? el("p", {}, s.description) : null, el("div", { class: "note" }, has("work-orders") ? `${s.code} · в заказах: ${s.order_item_count}, в обращениях: ${s.inquiry_count}` : `${s.code} · в обращениях: ${s.inquiry_count}`)),
         el("td", { "data-label": "Категория" }, categoryLabels()[s.category] ?? s.category),
         el("td", { class: "num", "data-label": "Цена" }, s.base_price_kopecks === null ? unknown("уточняется") : s.base_price_kopecks === 0 ? "бесплатно" : `от ${money(s.base_price_kopecks, s.currency)}`, s.is_demo_price ? el("div", {}, el("span", { class: "badge demo" }, "демо-цена")) : null),
         el("td", { class: "num", "data-label": "Время" }, s.duration_minutes ? `${s.duration_minutes} мин` : unknown("уточняется")),
         el("td", { "data-label": "Статус" }, s.is_active ? "активна" : "скрыта")))))),
-    el("p", { class: "note" }, "Демо-цены не подтверждены владельцем. Изменить цену: npm run office -- service:price --code <код> --price <руб>"));
+    el("p", { class: "note" }, "Учебные цены отмечены в каталоге. Для пересмотра цены выберите «Изменить цену»."));
 }
 
 // --- Расписание ---
@@ -870,11 +875,12 @@ async function pollDialogs() {
   try {
     const waiting = (await fetchJson("/api/conversations?status=needs_human")).data.length;
     state.waiting = waiting;
+    if (!counter) return;
     counter.textContent = String(waiting);
     counter.hidden = waiting === 0;
     document.title = `${waiting ? `(${waiting}) ` : ""}${document.title.replace(/^\(\d+\) /, "")}`;
   } catch {
-    counter.hidden = true;
+    if (counter) counter.hidden = true;
   }
 }
 
@@ -884,15 +890,23 @@ function capitalize(text) {
 
 // --- Запуск ---
 
-document.querySelector("[data-refresh]").addEventListener("click", () => load());
-window.addEventListener("hashchange", setupRoute);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
-pollDialogs();
-setInterval(() => { if (!document.hidden) pollDialogs(); }, 10000);
+let recordRoute = null;
+let loadMeta = null;
+export async function showRecords(element, route) {
+  loadMeta ??= fetchJson("/api/meta").then(meta => { state.meta = meta.data; }).catch(() => { loadMeta=null; });
+  await loadMeta;
+  if (!element.isConnected) return;
+  const key = location.hash;
+  if (main === element && recordRoute === key) return;
+  main = element;
+  recordRoute = key;
+  if (resolveView(route)) setupRoute(); else { ++state.seq; state.route=route; state.results=null; main.replaceChildren(); }
+}
+export function refreshRecords() { if(main?.isConnected && state.results && !main.contains(document.activeElement)) load(); }
+setInterval(() => { if(!document.hidden) refreshRecords(); }, POLL_MS);
 
 // Словарь статусов нужен фильтрам до первой отрисовки; без него раздел всё равно покажет честную ошибку
-fetchJson("/api/meta").then((meta) => { state.meta = meta.data; }).catch(() => {}).finally(setupRoute);
+
 
 // Draft editor is a form: polling never replaces unsaved text.
 function renderDispatcher(data) {

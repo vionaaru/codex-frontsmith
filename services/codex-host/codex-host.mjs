@@ -151,6 +151,14 @@ export class CodexHost {
     return { conversationId: conversation.id, threadId, privacySessionId };
   }
 
+  releaseConversation(id) {
+    const conversation = this.#conversations.get(id);
+    if (!conversation || conversation.busy) return;
+    this.#conversations.delete(id);
+    this.#byThread.delete(conversation.threadId);
+    this.#client.request("thread/unsubscribe", { threadId: conversation.threadId }).catch(() => {});
+  }
+
   #turn(turnId) {
     let turn = this.#turns.get(turnId);
     if (!turn) {
@@ -180,19 +188,20 @@ export class CodexHost {
 
   // Один ход диалога. Возвращает ответ, восстановленный для адресата.
   // Второй ход того же диалога до завершения первого отклоняется: conversation_busy.
-  async send(conversationId, text, { recipient = "operator" } = {}) {
+  async send(conversationId, text, { recipient = "operator", signal } = {}) {
     const conversation = this.#conversations.get(conversationId);
     if (!conversation) throw new Error("unknown conversation");
     if (conversation.busy) throw Object.assign(new Error("conversation_busy"), { code: "conversation_busy" });
     conversation.busy = true;
     try {
-      return await this.#send(conversation, text, recipient);
+      return await this.#send(conversation, text, recipient, signal);
     } finally {
       conversation.busy = false;
     }
   }
 
-  async #send(conversation, text, recipient) {
+  async #send(conversation, text, recipient, signal) {
+    signal?.throwIfAborted();
     // Ошибка prepare пробрасывается как privacy_processing_failed до turn/start.
     const prepared = await this.#privacy.prepare({
       tenantId: conversation.tenantId,
@@ -200,6 +209,7 @@ export class CodexHost {
       text,
       source: "user"
     });
+    signal?.throwIfAborted();
     this.#modelVisible("turn_input", conversation, prepared.text);
     const started = await this.#client.request("turn/start", {
       threadId: conversation.threadId,
@@ -208,13 +218,18 @@ export class CodexHost {
     conversation.turns += 1;
     const turn = this.#turn(started.turn.id);
     const timer = setTimeout(() => turn.done.reject(new Error("turn timed out")), this.#options.turnTimeoutMs);
+    const interrupt=()=>this.#client.request("turn/interrupt",{threadId:conversation.threadId,turnId:started.turn.id}).catch(()=>{});
+    signal?.addEventListener("abort",interrupt,{once:true});
+    if(signal?.aborted)interrupt();
     let completed;
     try {
       completed = await turn.done.promise;
     } finally {
+      signal?.removeEventListener("abort",interrupt);
       clearTimeout(timer);
       this.#turns.delete(started.turn.id);
     }
+    signal?.throwIfAborted();
     if (turn.privacyFailure) throw new PrivacyProcessingError(turn.privacyFailure);
     if (completed.status !== "completed") {
       throw new Error(`turn ${completed.status}: ${completed.error?.message ?? "no details"}`);

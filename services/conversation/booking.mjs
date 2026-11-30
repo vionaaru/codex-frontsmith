@@ -88,7 +88,7 @@ export class BookingDesk {
     return [
       {
         name: "find_booking_slots",
-        description: "Свободное время для записи на услугу по расписанию компании. service — код или название услуги из каталога; date — с какой даты искать (ГГГГ-ММ-ДД); timeFrom/timeTo — границы начала по местному времени ЧЧ:ММ, например 14:00–19:00. Список частичный, другие часы могут быть свободны.",
+        description: "Свободное время для записи на услугу по расписанию компании. service — код или название услуги из каталога; date — с какой даты искать (ГГГГ-ММ-ДД); timeFrom/timeTo — границы начала по местному времени ЧЧ:ММ, например 14:00–19:00. Для точного часа укажи дату и одинаковые timeFrom/timeTo. Список частичный, другие часы могут быть свободны.",
         inputSchema: { type: "object", properties: { service: { type: "string" }, date: { type: "string" }, timeFrom: { type: "string" }, timeTo: { type: "string" } }, required: ["service"], additionalProperties: false },
         handler: guard(this.find_booking_slots)
       },
@@ -129,7 +129,13 @@ export class BookingDesk {
     if (!service) return matches.length ? `service_not_found: уточни услугу. Услуги каталога:\n${this.#serviceList(matches)}` : "no_services: в каталоге нет услуг для записи";
     const fromDate = /^\d{4}-\d{2}-\d{2}$/.test(String(date ?? "")) ? date : null;
     if ([timeFrom,timeTo].some(t=>t!==undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) || timeFrom && timeTo && timeFrom>timeTo) return 'invalid_time: границы начала должны быть ЧЧ:ММ, от меньшего к большему';
-    const slots = availableSlots(this.#db, settings, service, { now: this.#now(), fromDate, timeFrom, timeTo });
+    const exact = fromDate && timeFrom && timeFrom === timeTo;
+    const slots = availableSlots(this.#db, settings, service, { now: this.#now(), fromDate, timeFrom, timeTo })
+      .filter(slot => !exact || slot.key === fromDate + "T" + timeFrom);
+    if (exact && !slots.length) {
+      const alternatives = availableSlots(this.#db, settings, service, { now: this.#now(), fromDate, limit: 4 });
+      return "slot_unavailable: " + fromDate + " " + timeFrom + " недоступно. Другие варианты требуют явного выбора посетителя.\n" + this.#slotLines(alternatives);
+    }
     this.#log({ event: "booking_slots", conversation: conversation.id, count: slots.length });
     if (!slots.length) return `no_slots: свободного времени на «${service.name}» в выбранном диапазоне начала в ближайшие ${settings.horizonDays} дн. не найдено. Это не означает, что другие часы заняты. Предложи другую дату или связаться с компанией`;
     const duration = service.duration_minutes ? `${service.duration_minutes} мин` : `около ${settings.defaultDurationMinutes} мин (ориентир)`;

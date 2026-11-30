@@ -71,6 +71,7 @@ const harness=`
 })();
 `;
 const server=createServer(async(req,res)=>{
+ if(req.url==='/api/panel/events'){res.writeHead(204);res.end();return}
  if(req.url.startsWith('/_test.js')){res.writeHead(200,{'content-type':'text/javascript;charset=utf-8'});res.end(harness);return}
  if(req.url==='/'||req.url.startsWith('/?')){let html=await readFile('office/public/index.html','utf8');res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(html.replace('</body>','<script src="/_test.js" defer></script></body>'));return}
  office.server.emit('request',req,res);

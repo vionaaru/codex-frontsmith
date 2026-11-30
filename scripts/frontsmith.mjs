@@ -21,6 +21,9 @@
 // сайта и веб-канал AI-чата, без маршрутов офиса. Чат использует тот же CodexHost, что и офис,
 // второй AI runtime не запускается; публичные диалоги открываются без инструментов Host.
 import { createServer } from "node:net";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { PanelStore, operatorSearchTool } from "../office/panel/store.mjs";
 import path from "node:path";
 import { defaultOfficePort, createOfficeServer } from "../office/server.mjs";
 import { openOfficeDb } from "../office/lib/db.mjs";
@@ -46,6 +49,10 @@ const verbose = process.env.FRONTSMITH_VERBOSE === "1";
 const status = { office: "not_ready", crm: "not_ready", privacy: "not_ready", codex: "not_ready", customers: "not_ready", site: "not_ready" };
 const components = { office: null, ai: null, aiDb: null, privacy: null, crm: null, site: null, conversations: null, booking: null };
 let stopping = false;
+let operatorStore;
+const getOperatorStore = () => operatorStore ??= new PanelStore();
+let previewUrl = null;
+let loginProcess = null;
 
 class StartError extends Error {
   constructor(code, message) {
@@ -113,7 +120,7 @@ async function start() {
   // ── Codex App Server ───────────────────────────────────────────
   const paths = runtimePaths(install.dataRoot);
   const crmData = crmPaths(install.dataRoot);
-  const auth = codexAuthStatus({ forbiddenRoots: [paths.runtime, paths.stateDir, crmData.dataDir, crmData.runtime] });
+  const getAuth = () => codexAuthStatus({ forbiddenRoots: [paths.runtime, paths.stateDir, crmData.dataDir, crmData.runtime] });
   // Диалоги сайта (привязка к thread, переписка, предложения записи) — в каталоге данных.
   // Переписка хранится ограниченный срок: conversations.retentionDays в business.json, по умолчанию 90
   components.conversations = new ConversationStore();
@@ -130,34 +137,54 @@ async function start() {
     widget: loadWidgetConfig,
     log: chatLog
   });
-  if (auth.state === "ready") {
-    try {
-      // Доверенный инструмент клиента: CustomerProvider → Privacy Service → Codex.
-      // Запись на услугу из диалога сайта — на том же соединении с офисной базой и CRM
-      components.aiDb = registerFunctions(openOfficeDb());
-      const provider = assertCustomerProvider(new CrmkitProvider({ db: components.aiDb, client: crm.client, workspaceId: crm.workspaceId }));
-      const booking = new BookingDesk({ db: components.aiDb, provider, store: components.conversations, profile: loadBusinessProfile, log: chatLog });
-      components.ai = await startAiRuntime({ crm, privacyService: privacy, tools: [getCustomerContextTool(provider), ...booking.tools(), core.handoffTool(), core.widgetTool()] });
-      core.setTools([...BOOKING_TOOLS, HANDOFF_TOOL, WIDGET_UI_TOOL]);
-      components.booking = booking;
-      status.codex = "ready";
-      console.log(`✓ Codex: ${components.ai.codexVersion}, App Server на stdio, вход ChatGPT`);
-      components.ai.client.process?.once("exit", () => {
-        if (stopping) return;
-        status.codex = "stopped";
-        console.error("! Codex App Server завершился: AI-операции недоступны, офис продолжает работать");
-      });
-    } catch (error) {
-      status.codex = "error";
-      console.error(`! Codex App Server не запущен (${error.code ?? "error"}): ${error.message}. Офис работает без AI`);
+  async function connectCodex(auth) {
+    if (auth.state === "ready") {
+      try {
+        // Доверенный инструмент клиента: CustomerProvider → Privacy Service → Codex.
+        // Запись на услугу из диалога сайта — на том же соединении с офисной базой и CRM
+        components.aiDb ??= registerFunctions(openOfficeDb());
+        const provider = assertCustomerProvider(new CrmkitProvider({ db: components.aiDb, client: crm.client, workspaceId: crm.workspaceId }));
+        const booking = new BookingDesk({ db: components.aiDb, provider, store: components.conversations, profile: loadBusinessProfile, log: chatLog });
+        components.ai = await startAiRuntime({ crm, privacyService: privacy, tools: [operatorSearchTool(getOperatorStore), getCustomerContextTool(provider), ...booking.tools(), core.handoffTool(), core.widgetTool()] });
+        core.setTools([...BOOKING_TOOLS, HANDOFF_TOOL, WIDGET_UI_TOOL]);
+        components.booking = booking;
+        status.codex = "ready";
+        console.log(`✓ Codex: ${components.ai.codexVersion}, App Server на stdio, вход ChatGPT`);
+        components.ai.client.process?.once("exit", () => {
+          if (stopping) return;
+          status.codex = "stopped";
+          console.error("! Codex App Server завершился: AI-операции недоступны, офис продолжает работать");
+        });
+      } catch (error) {
+        status.codex = "error";
+        console.error(`! Codex App Server не запущен (${error.code ?? "error"}): ${error.message}. Офис работает без AI`);
+      }
+    } else {
+      status.codex = auth.state;
+      console.log(auth.state === "login_required"
+        ? "! CODEX_NOT_AUTHENTICATED: Codex authentication required. Run: npm run codex-host:login"
+        : "! CODEX_NOT_INSTALLED: Codex CLI не найден, офис работает без AI");
     }
-  } else {
-    status.codex = auth.state;
-    console.log(auth.state === "login_required"
-      ? "! CODEX_NOT_AUTHENTICATED: Codex authentication required. Run: npm run codex-host:login"
-      : "! CODEX_NOT_INSTALLED: Codex CLI не найден, офис работает без AI");
   }
-
+  await connectCodex(getAuth());
+  async function beginLogin() {
+    if (loginProcess || status.codex === "ready") return;
+    if (getAuth().state === "cli_missing") throw Object.assign(new Error("Codex CLI не найден в этой установке."),{status:503});
+    loginProcess = spawn(process.execPath, [fileURLToPath(new URL("../services/codex-host/login.mjs",import.meta.url))], {stdio:"ignore",windowsHide:true});
+    status.codex="signing_in";
+    loginProcess.once("error",()=>{loginProcess=null;status.codex="error";});
+    loginProcess.once("exit",async code=>{
+      loginProcess=null;
+      if (stopping) return;
+      if (code===0) await connectCodex(getAuth()); else status.codex="login_required";
+    });
+  }
+  async function openPreview() {
+    if(!previewUrl || !/^http:\/\/127\.0\.0\.1:\d+$/.test(previewUrl))throw Object.assign(new Error("Предпросмотр недоступен"),{status:503});
+    const browser=spawn("rundll32.exe",["url.dll,FileProtocolHandler",previewUrl],{windowsHide:true,stdio:"ignore"});
+    await new Promise((ok,no)=>{browser.once("spawn",ok);browser.once("error",no);});
+    browser.unref();
+  }
   // ── сервер офиса ───────────────────────────────────────────────
   const office = createOfficeServer({
     port: officePort,
@@ -166,6 +193,7 @@ async function start() {
       crm: { exited: crm.exited },
       stop: async () => {}
     }),
+    panelOptions: { store: getOperatorStore, ai: () => status.codex === 'ready' ? components.ai : null, connections: () => ({...status}), site: () => previewUrl, beginLogin, openPreview: process.env.FRONTSMITH_DESKTOP==="1"?openPreview:null },
     inbox: core
   });
   await new Promise((resolve, reject) => {
@@ -189,7 +217,7 @@ async function start() {
   try {
     const wanted = Number(process.env.FRONTSMITH_SITE_PORT ?? 4173);
     const sitePort = (await portFree(wanted)) ? wanted : await freePort();
-    const chat = createWebChannel({ core, booking: components.booking, allowedHosts: new Set([`${host}:${sitePort}`, `localhost:${sitePort}`]) });
+    const chat = createWebChannel({ core, getBooking: () => components.booking, allowedHosts: new Set([`${host}:${sitePort}`, `localhost:${sitePort}`]) });
     const site = createWebsiteServer({ root: () => path.resolve(previewWebsiteRoot()), port: sitePort, chat });
     await new Promise((resolve, reject) => {
       site.once("error", reject);
@@ -197,6 +225,7 @@ async function start() {
     });
     components.site = site;
     siteUrl = `http://${host}:${sitePort}`;
+    previewUrl = siteUrl;
     status.site = "ready";
   } catch (error) {
     status.site = "error";
@@ -248,6 +277,7 @@ function fatal(code, message) {
 async function shutdown(code) {
   if (stopping) return;
   stopping = true;
+  loginProcess?.kill();
   if (status.office === "ready" || components.crm) console.log("\nОстановка Frontsmith...");
   const step = async (name, fn) => {
     try {

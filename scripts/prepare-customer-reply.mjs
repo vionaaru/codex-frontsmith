@@ -7,7 +7,7 @@ const projectType = readArg("--project") ?? "Техническое обслуж
 const notes = readArg("--notes") ?? "Клиент попросил помочь определить объём работ и следующий шаг.";
 const root = businessRoot();
 const business = await readBusinessProfile();
-const outputDir = path.join(root, "customer-inquiries");
+const outputDir = path.join(process.env.FRONTSMITH_DRAFT_ROOT ?? root, "customer-inquiries");
 const file = path.join(outputDir, `${slugify(projectType)}-reply-draft.md`);
 
 await mkdir(outputDir, { recursive: true });

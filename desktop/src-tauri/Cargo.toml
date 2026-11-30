@@ -1,0 +1,17 @@
+[package]
+name = "frontsmith-office"
+version = "1.0.0"
+edition = "2021"
+description = "Цифровой офис Frontsmith"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+url = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+

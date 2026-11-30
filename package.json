@@ -49,7 +49,7 @@
     "office:restore": "node scripts/office.mjs restore",
     "backups:relocate": "node scripts/backups-relocate.mjs",
     "office:serve": "node office/server.mjs",
-    "test": "npm run test:launch && npm run test:regression && npm run test:office && npm run test:install && npm run test:codex-host && npm run test:conversation && npm run test:design",
+    "test": "npm run test:launch && npm run test:regression && npm run test:office && npm run test:install && npm run test:codex-host && npm run test:conversation && npm run test:design && npm run test:panel",
     "test:launch": "node tests/launch-readiness.mjs",
     "test:regression": "node tests/regression.mjs",
     "test:office": "node tests/office.mjs && node tests/work-reports.mjs && node tests/customers.mjs && node tests/generic-profile.mjs && node tests/profile-vocabulary.mjs && node tests/website-update.mjs",
@@ -77,7 +77,15 @@
     "conversations:purge": "node scripts/conversations-purge.mjs",
     "test:dispatcher": "node tests/dispatcher.mjs && node tests/dispatcher-safety.mjs",
     "test:dispatcher:browser": "node tests/dispatcher-browser.mjs",
-    "test:dispatcher:client-browser": "node tests/dispatcher-client-browser.mjs"
+    "test:dispatcher:client-browser": "node tests/dispatcher-client-browser.mjs",
+    "panel:build": "node scripts/build-panel.mjs",
+    "prefrontsmith": "npm run panel:build",
+    "preoffice:serve": "npm run panel:build",
+    "panel:example": "node packages/workspace-ui/example-server.mjs",
+    "test:panel": "npm run panel:build && node tests/panel.mjs",
+    "desktop:build": "node desktop/package.mjs",
+    "predesktop:dev": "npm run panel:build",
+    "desktop:dev": "node desktop/launch.mjs --browser"
   },
   "engines": {
     "node": ">=20"
@@ -86,6 +94,18 @@
     "better-sqlite3@12.9.0": true
   },
   "dependencies": {
-    "better-sqlite3": "12.9.0"
+    "@a2ui/web_core": "0.16.1",
+    "@napi-rs/canvas": "0.1.100",
+    "better-sqlite3": "12.9.0",
+    "fflate": "0.8.3",
+    "pdfjs-dist": "4.10.38"
+  },
+  "devDependencies": {
+    "@a2ui/lit": "0.16.0",
+    "@openai/codex": "0.172.0",
+    "@tauri-apps/cli": "2.13.0",
+    "esbuild": "0.28.2",
+    "lit": "3.3.3",
+    "zod": "3.25.76"
   }
 }

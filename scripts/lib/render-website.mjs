@@ -49,7 +49,8 @@ async function guardEditedIndex(file, rendered, { force }) {
 }
 
 // force — заменить изменённый вручную index.html шаблоном профиля (с резервной копией)
-export async function renderWebsite({ force = false } = {}) {
+export async function renderWebsite({ force = false, previewOnly = false } = {}) {
+  if (force && previewOnly) throw new Error("Предпросмотр не поддерживает принудительную замену файлов.");
   const root = businessRoot();
   const websiteRoot = businessWebsiteRoot();
   const profilePath = businessPath("business.json");
@@ -151,6 +152,23 @@ export async function renderWebsite({ force = false } = {}) {
   const indexPath = path.join(websiteRoot, "index.html");
   const backupPath = await guardEditedIndex(indexPath, rendered, { force });
 
+  if (previewOnly) {
+    const changes = [];
+    const snapshot = [];
+    for (const [name, bytes] of managed) {
+      const target = path.join(websiteRoot, name);
+      const existing = existsSync(target) ? sha256(await readFile(target)) : null;
+      const proposed = sha256(bytes);
+      snapshot.push([name, existing, proposed]);
+      if (existing !== proposed) changes.push({ name, kind: existing ? "изменится" : "будет создан" });
+    }
+    for (const { file, digest } of retired) {
+      const name = path.relative(websiteRoot, file).split(path.sep).join("/");
+      changes.push({ name, kind: "будет удалён" });
+      snapshot.push([name, digest, null]);
+    }
+    return { changes, sourceVersion: sha256(Buffer.from(JSON.stringify(snapshot))), business: profile };
+  }
   await mkdir(websiteRoot, { recursive: true });
   await mkdir(activityDir, { recursive: true });
   await mkdir(launchDir, { recursive: true });

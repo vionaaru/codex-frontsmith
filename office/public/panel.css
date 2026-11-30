@@ -1,0 +1,270 @@
+body {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper);
+}
+body,
+input,
+select,
+textarea,
+button {
+  font-family: var(--brand-font, "Segoe UI", sans-serif);
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#panel-error {
+  background: var(--danger-bg);
+  color: var(--danger);
+  padding: 0.4rem 1rem;
+}
+.topbar {
+  position: static;
+  flex: none;
+}
+.topbar-inner {
+  max-width: none;
+  width: auto;
+  margin: 0 20px;
+  min-height: 55px;
+  gap: 12px;
+}
+.topbar-inner > button,
+.composer button,
+.chat-topics button,
+.section-tools button,
+.artifacts button,
+dialog button,
+data-blocks button,
+.chat-latest {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--ink);
+  padding: 6px 10px;
+  line-height: 1.4;
+}
+.topbar-inner > button {
+  color: var(--paper);
+  background: transparent;
+  border-color: #ffffff52;
+}
+.topbar .brand {
+  margin-right: auto;
+}
+.topbar .sync {
+  margin-left: 0;
+}
+#compact-toggle {
+  display: none;
+}
+.notices {
+  flex: none;
+  padding: 0;
+  width: auto;
+  max-width: none;
+}
+.notices .notice {
+  margin: 0;
+  padding: 3px 14px;
+}
+.action-bar button,
+.row-actions button,
+.tab-sample button,
+connection-status button {
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 12px;
+  text-align: start;
+}
+.action-bar button:hover,
+.row-actions button:hover {
+  background: var(--info-bg);
+}
+.topbar .sync-button {
+  color: var(--brand-text, #fff);
+  border-color: var(--brand-border, #71818b);
+  background: transparent;
+}
+.work-zone {
+  overflow: auto;
+  padding: clamp(12px, 2vw, 32px);
+}
+.work-zone h1 {
+  font-size: clamp(24px, 3vw, 38px);
+}
+.section-tools,
+.artifacts,
+.office-block {
+  margin-bottom: 14px;
+}
+.action-bar {
+  margin: 10px 0;
+}
+.proposal,
+.artifacts article,
+.office-block,
+.tab-sample {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 10px 0;
+}
+.proposal pre,
+dialog pre {
+  font: inherit;
+  max-height: 38vh;
+  overflow: auto;
+}
+.table-scroll {
+  overflow: auto;
+}
+.feedback {
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+dialog {
+  width: min(650px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--ink);
+  padding: 20px;
+}
+dialog::backdrop {
+  background: #11182082;
+}
+dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 14px;
+}
+dialog form,
+.menu-stack,
+.search-results {
+  display: grid;
+  gap: 12px;
+}
+dialog label,
+.proposal label {
+  display: grid;
+  gap: 4px;
+}
+dialog input,
+dialog select,
+dialog textarea,
+.proposal input,
+.chat-zone textarea,
+.chat-zone select {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--white);
+  color: var(--ink);
+  padding: 6px;
+  font: inherit;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+workspace-navigation a[aria-current="page"],
+button.accent-button {
+  background: var(--brand-accent, var(--navy));
+  color: var(--brand-on-accent, #fff);
+}
+.ai-status {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #171c21;
+    --white: #222a31;
+    --ink: #f0f2ee;
+    --line: #56616c;
+    --muted: #c0c8d1;
+    --info-bg: #303e4a;
+    --warn-bg: #463722;
+    --danger-bg: #492d30;
+    --danger: #ffc4c6;
+  }
+  .topbar {
+    background: #161e25;
+    color: #faf8f1;
+  }
+  .topbar-inner > button {
+    color: #faf8f1;
+  }
+}
+@media (max-width: 740px) {
+  #compact-toggle {
+    display: inline-block;
+  }
+  .topbar-inner {
+    margin: 0 8px;
+    gap: 5px;
+  }
+  .topbar .sync {
+    display: none;
+  }
+  [data-nav] .zones {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 48px minmax(0, 1fr);
+  }
+  [data-nav] workspace-navigation nav {
+    display: flex;
+    flex-wrap: nowrap;
+  }
+  .nav-zone {
+    overflow: auto;
+  }
+  .nav-divider,
+  .chat-divider {
+    display: none;
+  }
+  [data-chat] .content-zones {
+    display: block;
+    overflow: hidden;
+  }
+  .work-zone,
+  .chat-zone {
+    height: 100%;
+  }
+  .chat-zone {
+    display: none;
+  }
+  .compact-chat .chat-zone {
+    display: block;
+  }
+  .compact-chat .work-zone {
+    display: none;
+  }
+  .work-zone {
+    padding: 10px;
+  }
+  .brand-text strong {
+    max-width: 24vw;
+  }
+  .notices .notice {
+    font-size: 11px;
+  }
+}

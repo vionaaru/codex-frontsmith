@@ -1,0 +1,27 @@
+{
+  "name": "@frontsmith/workspace-ui",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./schema": "./src/schema.js",
+    "./dictation": "./src/dictation.js",
+    "./layout-controls": "./src/layout-controls.js",
+    "./layout": "./src/layout.js",
+    "./styles.css": "./workspace.css"
+  },
+  "peerDependencies": {
+    "@a2ui/lit": "0.16.0",
+    "@a2ui/web_core": "0.16.1",
+    "lit": "^3.3.3",
+    "zod": "^3.25.76"
+  },
+  "license": "MIT",
+  "scripts": {
+    "example": "node example-server.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

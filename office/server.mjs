@@ -28,6 +28,8 @@ import { loadBrand, brandCss, brandAsset } from "../scripts/lib/brand.mjs";
 
 import { dispatcherStatus, changeDispatcher, dispatcherProfile } from '../services/conversation/dispatcher-settings.mjs';
 
+import { OfficePanel } from "./panel/service.mjs";
+
 export const defaultOfficePort = 4180;
 const host = "127.0.0.1";
 const publicDir = fileURLToPath(new URL("./public/", import.meta.url));
@@ -36,6 +38,9 @@ const staticFiles = {
   "/index.html": ["index.html", "text/html; charset=utf-8"],
   "/styles.css": ["styles.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/workspace.css": ["dist/workspace.css", "text/css; charset=utf-8"],
+  "/panel.js": ["dist/panel.js", "text/javascript; charset=utf-8"],
+  "/panel.css": ["panel.css", "text/css; charset=utf-8"],
   "/favicon.svg": ["favicon.svg", "image/svg+xml; charset=utf-8"]
 };
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -60,7 +65,7 @@ class HttpError extends Error {
 // connectProvider(db) → { provider, stop } — CustomerProvider на отдельном соединении с записью
 // (идентичность и связи клиентов). По умолчанию — встроенный crmkit
 // inbox — диалоги сайта (ConversationCore) или null, если офис запущен без npm run frontsmith
-export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDbPath(), now = () => new Date(), connectProvider = (conn) => connectCustomers({ db: conn }), inbox = null } = {}) {
+export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDbPath(), now = () => new Date(), connectProvider = (conn) => connectCustomers({ db: conn }), inbox = null, panelOptions = {} } = {}) {
   let db = null;
   let writeDb = null;
   let customersDb = null;
@@ -69,6 +74,12 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
   let failedAt = 0;
   const allowedHosts = new Set([`${host}:${port}`, `localhost:${port}`]);
   const allowedOrigins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
+
+  const panel = new OfficePanel({ db: writeConnection, provider: customerProvider, profile: () => currentProfile() ?? {}, now, ...panelOptions });
+  const streams = new Set();
+  function publish() {
+    for (const stream of streams) stream.write("data: " + JSON.stringify({ seq: panel.store.sequence() }) + "\n\n");
+  }
 
   // Провайдер подключается при первом обращении; недоступный CRM не ломает остальные разделы
   async function customerProvider({ required = false } = {}) {
@@ -127,6 +138,9 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
   }
 
   async function closeAll() {
+    for (const stream of streams) stream.end();
+    streams.clear();
+    panel.close();
     closeDb();
     try { writeDb?.close(); } catch { /* уже закрыто */ }
     writeDb = null;
@@ -153,6 +167,7 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
     ["/api/customers", (conn, ctx) => listCustomers(conn, ctx)],
     [/^\/api\/customers\/([^/]+)$/, (conn, ctx, id) => customerCard(conn, uuid(id))],
     [/^\/api\/vehicles\/([^/]+)$/, (conn, ctx, id) => found(repo.getVehicle(conn, uuid(id)), "Автомобиль")],
+    ["/api/vehicles", (conn) => { if (!profileModules().includes("vehicles")) throw new HttpError(404,"Раздел недоступен","not_found"); return conn.prepare("SELECT id, customer_id, trim(make || ' ' || model || ' ' || coalesce(plate,'')) AS name FROM vehicles ORDER BY make,model,id").all(); }],
     ["/api/inquiries", (conn, ctx) => repo.listInquiries(conn, { q: ctx.q, qClientIds: ctx.qClientIds, ...statusFilter(ctx.params, inquiryStatuses, { active: ["new", "in_progress", "waiting_customer"] }) })],
     [/^\/api\/inquiries\/([^/]+)$/, (conn, ctx, id) => found(repo.getInquiry(conn, uuid(id)), "Обращение")],
     ["/api/orders", (conn, ctx) => {
@@ -277,6 +292,45 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
     try {
       if (!allowedHosts.has(String(req.headers.host ?? "").toLowerCase())) throw new HttpError(421, "Панель доступна только по адресу 127.0.0.1", "host_not_allowed");
       const url = new URL(req.url ?? "/", `http://${host}:${port}`);
+      if (url.pathname.startsWith("/api/panel/")) {
+        if (req.method === "POST" && url.pathname === "/api/panel/action") {
+          assertSameOrigin(req);
+          const action=await readJson(req,8_100_000);
+          const result = await panel.request(action);
+          if(action.kind!=="search"&&action.kind!=="artifact")publish();
+          return sendJson(req, res, 200, { data: result });
+        }
+        if (req.method === "GET" && url.pathname === "/api/panel/state") {
+          connection();
+          const snapshot = await panel.snapshot(url.searchParams.get("tab") || "company", url.searchParams.get("topic"));
+          return sendJson(req, res, 200, { data: snapshot });
+        }
+        if (req.method === "GET" && url.pathname === "/api/panel/events") {
+          res.writeHead(200, { ...securityHeaders, "content-type": "text/event-stream", "cache-control": "no-store" });
+          streams.add(res);
+          res.write("retry: 1500\ndata: {}\n\n");
+          let version = connection().pragma("data_version", {simple:true});
+          let connectionState=JSON.stringify(panel.connections());
+          let panelSequence=panel.store.sequence();
+          let tick = 0;
+          const keepalive = setInterval(() => {
+            try {
+              const current=connection().pragma("data_version",{simple:true});
+              const nextState=JSON.stringify(panel.connections());
+              const nextSequence=panel.store.sequence();
+              if (current!==version || nextState!==connectionState || nextSequence!==panelSequence) {
+                panelSequence=nextSequence;
+                version=current;
+                connectionState=nextState;
+                res.write("data: "+JSON.stringify({seq:panel.store.sequence()})+"\n\n");
+              } else if (++tick%8===0) res.write(": alive\n\n");
+            } catch { res.end(); }
+          }, 2000);
+          res.once("close", () => { clearInterval(keepalive); streams.delete(res); });
+          return;
+        }
+        throw new HttpError(404, "Нет такого действия", "not_found");
+      }
       if (req.method !== "GET" && req.method !== "HEAD") {
         const operatorPath = url.pathname === '/api/dispatcher' || url.pathname.startsWith("/api/conversations/") || url.pathname.startsWith("/api/appointments/");
         if (!url.pathname.startsWith("/api/customers") && !operatorPath) {
@@ -286,6 +340,7 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
         assertSameOrigin(req);
         const result = operatorPath ? await writeOperator(req, url) : await writeCustomer(req, url);
         if (!result) throw new HttpError(404, "Нет такого действия", "not_found");
+        if (streams.size) publish();
         return sendJson(req, res, result.status, { data: result.data, meta: { generatedAt: now().toISOString() } });
       }
       if (!url.pathname.startsWith("/api/")) return await serveStatic(url.pathname, req, res);
@@ -295,7 +350,7 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
         // Сообщение без контактных значений, кандидаты — только client_id
         return sendJson(req, res, error.status, { error: { code: error.code, message: error.message, candidates: error.candidates } });
       }
-      const status = error instanceof HttpError ? error.status : error instanceof OfficeDbMissingError ? 503 : 500;
+      const status = error instanceof HttpError ? error.status : error instanceof OfficeDbMissingError ? 503 : error instanceof OfficeValidationError ? 409 : ([400,403,404,409,413,422,502,503].includes(error.status) ? error.status : 500);
       const code = error instanceof HttpError ? error.code : error instanceof OfficeDbMissingError ? "database_missing" : "internal_error";
       if (status === 500) {
         console.error("Ошибка панели офиса:", error);
@@ -341,7 +396,7 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
 
   const server = createServer((req, res) => { handle(req, res); });
   server.on("close", () => { closeAll(); });
-  return { server, port, host, close: () => new Promise((resolve) => server.close(() => closeAll().then(resolve))) };
+  return { server, port, host, close: () => { for (const stream of streams) stream.end(); return new Promise((resolve) => server.close(() => closeAll().then(resolve))); } };
 }
 
 const unavailableProvider = { resolveDisplayData: async () => new Map() };

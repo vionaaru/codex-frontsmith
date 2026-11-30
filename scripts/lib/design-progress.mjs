@@ -61,7 +61,7 @@ export async function designStatus() {
     stale ||= !valid;
     previous = valid ? hash(JSON.stringify(item)) : null;
   }
-  return { version: 1, materialCount: current.material.length, profilePresent: current.profile !== null, stages: results, next: results.find((s) => s.status !== "complete")?.stage ?? null, input: current.digest };
+  return { version: 1, materialCount: current.material.length, materials:current.material.map(([name])=>name), profilePresent: current.profile !== null, stages: results, next: results.find((s) => s.status !== "complete")?.stage ?? null, input: current.digest };
 }
 export async function checkpoint(stage, artifacts) {
   const index = stages.indexOf(stage);

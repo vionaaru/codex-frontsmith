@@ -1,0 +1,248 @@
+:root {
+  --ink: #172332;
+  --white: #fff;
+  --paper: #f6f5f1;
+  --line: #d5d9dc;
+  --muted: #596777;
+  --info-bg: #edf2f5;
+  --warn-bg: #fff1da;
+  --navy: #1d3449;
+  --accent: #d47920;
+}
+body {
+  margin: 0;
+  font: 15px/1.5 system-ui;
+  height: 100dvh;
+}
+* {
+  box-sizing: border-box;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+[hidden] {
+  display: none !important;
+}
+#workspace,
+workspace-layout,
+.zones,
+.content-zones,
+.nav-zone,
+.chat-zone,
+.work-zone,
+a2ui-surface,
+workspace-chat,
+office-section {
+  min-width: 0;
+  min-height: 0;
+}
+#workspace,
+workspace-layout {
+  display: block;
+  flex: 1;
+  height: 100%;
+  overflow: hidden;
+}
+.zones {
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(42px, var(--nav-h, 68px)) 6px minmax(0, 1fr);
+}
+[data-nav="side"] .zones {
+  grid-template-columns: minmax(130px, var(--nav-w, 214px)) 6px minmax(0, 1fr);
+  grid-template-rows: 100%;
+}
+.nav-zone {
+  overflow: auto;
+  background: var(--white);
+}
+workspace-navigation nav {
+  display: flex;
+  align-content: start;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 10px;
+  flex-wrap: wrap;
+}
+[data-nav="side"] workspace-navigation nav {
+  display: grid;
+  align-items: stretch;
+}
+workspace-navigation a,
+workspace-navigation button {
+  padding: 5px 10px;
+  text-decoration: none;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+workspace-navigation a:hover {
+  background: var(--info-bg);
+}
+workspace-navigation a[aria-current="page"] {
+  background: var(--navy);
+  color: #fff;
+}
+.content-zones {
+  display: grid;
+  grid-template-columns: minmax(205px, min(var(--chat-w, 340px), 48%)) 6px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+[data-chat="right"] .content-zones {
+  grid-template-columns: minmax(0, 1fr) 6px minmax(205px, min(var(--chat-w, 340px), 48%));
+}
+[data-chat="right"] .chat-zone {
+  grid-column: 3;
+  grid-row: 1;
+}
+[data-chat="right"] .chat-divider {
+  grid-column: 2;
+  grid-row: 1;
+}
+[data-chat="right"] .work-zone {
+  grid-column: 1;
+  grid-row: 1;
+}
+[data-chat="bottom"] .content-zones {
+  grid-template-columns: 100%;
+  grid-template-rows: minmax(0, 1fr) 6px minmax(140px, min(var(--chat-h, 290px), 65%));
+}
+[data-chat="bottom"] .work-zone {
+  grid-row: 1;
+}
+[data-chat="bottom"] .chat-divider {
+  grid-row: 2;
+  cursor: row-resize;
+}
+[data-chat="bottom"] .chat-zone {
+  grid-row: 3;
+}
+.chat-divider,
+.nav-divider {
+  background: var(--line);
+  touch-action: none;
+  cursor: col-resize;
+}
+[data-nav="top"] .nav-divider {
+  cursor: row-resize;
+}
+.chat-divider:hover,
+.nav-divider:hover,
+.chat-divider:focus,
+.nav-divider:focus {
+  background: var(--accent);
+}
+.chat-zone {
+  background: var(--white);
+  overflow: hidden;
+}
+.chat-zone > a2ui-surface,
+.chat-zone workspace-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.chat-head,
+.chat-topics,
+.composer {
+  padding: 8px 14px;
+}
+.chat-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.chat-head span,
+.composer small,
+.bubble small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.chat-topics {
+  display: flex;
+  gap: 6px;
+  padding-top: 0;
+}
+.chat-topics select {
+  width: 100%;
+  min-width: 3rem;
+}
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+.chat-messages {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 14px;
+}
+.bubble {
+  background: var(--info-bg);
+  border-radius: 7px;
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+  align-self: start;
+  max-width: 100%;
+}
+.bubble.user {
+  align-self: end;
+  background: var(--warn-bg);
+}
+.bubble.system {
+  background: transparent;
+  border-inline-start: 2px solid var(--line);
+  border-radius: 0;
+}
+.bubble p,
+.proposal pre,
+dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.composer {
+  border-top: 1px solid var(--line);
+}
+.composer textarea {
+  resize: none;
+  width: 100%;
+  max-height: 7rem;
+}
+.composer-actions,
+.row-actions,
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.composer-actions .accent-button {
+  margin-left: auto;
+}
+button.accent-button {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
