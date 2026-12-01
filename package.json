@@ -82,7 +82,7 @@
     "prefrontsmith": "npm run panel:build",
     "preoffice:serve": "npm run panel:build",
     "panel:example": "node packages/workspace-ui/example-server.mjs",
-    "test:panel": "npm run panel:build && node tests/panel.mjs",
+    "test:panel": "npm run panel:build && node tests/dictation-install.mjs && node tests/panel.mjs",
     "desktop:build": "node desktop/package.mjs",
     "predesktop:dev": "npm run panel:build",
     "desktop:dev": "node desktop/launch.mjs --browser"

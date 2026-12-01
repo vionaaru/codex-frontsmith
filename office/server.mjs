@@ -26,6 +26,7 @@ import { officeModules, vocabularyFor } from "../scripts/lib/blueprints.mjs";
 import { businessPath } from "../scripts/lib/paths.mjs";
 import { loadBrand, brandCss, brandAsset } from "../scripts/lib/brand.mjs";
 
+import { createLocalDictation, maxPcmBytes } from "./panel/local-dictation.mjs";
 import { dispatcherStatus, changeDispatcher, dispatcherProfile } from '../services/conversation/dispatcher-settings.mjs';
 
 import { OfficePanel } from "./panel/service.mjs";
@@ -75,7 +76,8 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
   const allowedHosts = new Set([`${host}:${port}`, `localhost:${port}`]);
   const allowedOrigins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
 
-  const panel = new OfficePanel({ db: writeConnection, provider: customerProvider, profile: () => currentProfile() ?? {}, now, ...panelOptions });
+  const dictation = createLocalDictation(() => { if (streams.size) publish(); });
+  const panel = new OfficePanel({ dictationStatus:dictation.status, db: writeConnection, provider: customerProvider, profile: () => currentProfile() ?? {}, now, ...panelOptions });
   const streams = new Set();
   function publish() {
     for (const stream of streams) stream.write("data: " + JSON.stringify({ seq: panel.store.sequence() }) + "\n\n");
@@ -140,6 +142,7 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
   async function closeAll() {
     for (const stream of streams) stream.end();
     streams.clear();
+    await dictation.close();
     panel.close();
     closeDb();
     try { writeDb?.close(); } catch { /* уже закрыто */ }
@@ -293,11 +296,34 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
       if (!allowedHosts.has(String(req.headers.host ?? "").toLowerCase())) throw new HttpError(421, "Панель доступна только по адресу 127.0.0.1", "host_not_allowed");
       const url = new URL(req.url ?? "/", `http://${host}:${port}`);
       if (url.pathname.startsWith("/api/panel/")) {
+        if (req.method === "POST" && url.pathname === "/api/panel/dictation/install") {
+          assertSameOrigin(req);
+          const input = await readJson(req, 64);
+          if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).length) throw new HttpError(400,"Установка не принимает параметры");
+          return sendJson(req,res,202,{data:dictation.start()});
+        }
+        if (req.method === "POST" && url.pathname === "/api/panel/dictation/transcribe") {
+          assertSameOrigin(req,"application/octet-stream");
+          if (dictation.status().phase !== "ready") throw new HttpError(503,"Подключите модуль диктовки в настройках");
+          if (Number(req.headers["content-length"]) > maxPcmBytes) throw new HttpError(413,"Диктовка ограничена двумя минутами");
+          const abort = new AbortController();
+          res.once("close",()=>abort.abort());
+          const chunks = [];
+          let length = 0;
+          for await (const chunk of req) {
+            length += chunk.length;
+            if (length > maxPcmBytes) throw new HttpError(413,"Диктовка ограничена двумя минутами");
+            chunks.push(chunk);
+          }
+          if (!length || length%2) throw new HttpError(400,"Ожидалась запись PCM 8 кГц");
+          const text = await dictation.transcribe(Buffer.concat(chunks,length),abort.signal);
+          return sendJson(req,res,200,{data:{text}});
+        }
         if (req.method === "POST" && url.pathname === "/api/panel/action") {
           assertSameOrigin(req);
           const action=await readJson(req,8_100_000);
           const result = await panel.request(action);
-          if(action.kind!=="search"&&action.kind!=="artifact")publish();
+          if(!["search","artifact","tabTrial"].includes(action.kind))publish();
           return sendJson(req, res, 200, { data: result });
         }
         if (req.method === "GET" && url.pathname === "/api/panel/state") {
@@ -388,10 +414,10 @@ export function createOfficeServer({ port = defaultOfficePort, dbFile = officeDb
 
   // Изменение клиента — только из своей страницы: JSON, собственный заголовок и тот же Origin.
   // Сторонний сайт не может отправить такой запрос без CORS-разрешения, которого сервер не даёт
-  function assertSameOrigin(req) {
+  function assertSameOrigin(req, type = "application/json") {
     if (req.headers["x-frontsmith-office"] !== "1") throw new HttpError(403, "Запрос не из панели офиса", "forbidden");
     if (req.headers.origin && !allowedOrigins.has(String(req.headers.origin).toLowerCase())) throw new HttpError(403, "Запрос не из панели офиса", "forbidden");
-    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "Ожидается application/json", "unsupported_media_type");
+    if (String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase() !== type) throw new HttpError(415, "Ожидается " + type, "unsupported_media_type");
   }
 
   const server = createServer((req, res) => { handle(req, res); });

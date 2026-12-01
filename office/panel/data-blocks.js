@@ -6,6 +6,7 @@ class DataBlocks extends LitElement {
     plan: { attribute: false },
     extra: { attribute: false },
     preview: { type: Boolean },
+    sampleOnly: { type: Boolean },
     rows: { state: true },
     filter: { state: true },
     error: { state: true },
@@ -37,6 +38,10 @@ class DataBlocks extends LitElement {
   }
   async load() {
     const seq = ++this.generation;
+    if (this.sampleOnly) {
+      this.rows = {};
+      return;
+    }
     try {
       const entries = await Promise.all(
         (this.plan?.sources ?? [])

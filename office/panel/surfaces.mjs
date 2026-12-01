@@ -42,7 +42,12 @@ export function workSurface(config) {
     });
   if (tab.id === "brand" && config.brandStatus) add("design", "DesignProgress", config.brandStatus);
   if (tab.id === "settings")
-    add("connections", "ConnectionStatus", { connections: config.connections, canLogin: config.canLogin });
+    add("connections", "ConnectionStatus", {
+      connections: config.connections,
+      canLogin: config.canLogin,
+      dictation: config.dictation,
+      plannerInstruction: config.plannerInstruction,
+    });
   if (config.progress?.length) add("runs", "OperationProgress", { runs: config.progress });
   for (const p of pending)
     add("review_" + p.id.replaceAll("-", "_"), "ApprovalCard", {

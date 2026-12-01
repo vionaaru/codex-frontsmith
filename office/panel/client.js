@@ -15,7 +15,8 @@ import { WorkspaceElement, entry, sharedCatalog } from "../../packages/workspace
 import { connectLayout, initialLayout } from "../../packages/workspace-ui/src/layout.js";
 import { layoutControls } from "../../packages/workspace-ui/src/layout-controls.js";
 import { showRecords, refreshRecords } from "../public/app.js";
-import { surface, sharedCatalogId, officeCatalogId } from "./catalog.mjs";
+import { sources } from "./source-schema.mjs";
+import { surface, sharedCatalogId, officeCatalogId, operations } from "./catalog.mjs";
 
 const root = document.querySelector("#workspace");
 const dialog = document.querySelector("#panel-dialog");
@@ -214,6 +215,65 @@ function actionDialog(op, config, initial = {}) {
   load().catch(showError);
 }
 
+function planDetails(p) {
+  const operationName = (id) => operations.find((op) => op.id === id)?.title ?? id;
+  const fields = p.plan.sources.flatMap((source) => {
+    const chosen = p.plan.fields.filter((f) => f.source === source);
+    return chosen.length
+      ? chosen
+      : Object.entries(sources[source]?.columns ?? {}).map(([key, label]) => ({ source, key, label }));
+  });
+  const list = (items) =>
+    items.length
+      ? html`<ul>
+          ${items.map((item) => html`<li>${item}</li>`)}
+        </ul>`
+      : html`<p>Нет</p>`;
+  return html`<h3>Исходный запрос</h3>
+    <pre class="planner-description">${p.plan.description}</pre>
+    <h3>Проверенный план</h3>
+    <p>Источники · ${p.plan.sources.map((id) => sources[id]?.label ?? id).join(", ") || "Нет"}</p>
+    ${list(fields.map((f) => f.label + " · " + f.source + "." + f.key + (f.storage ? " · новое сохраняемое поле" : "")))}
+    <p>
+      Фильтры ·
+      ${p.plan.filters.map((f) => f.label + " (" + f.source + "." + f.key + " = " + f.value + ")").join(", ") || "Нет"}
+    </p>
+    <p>Действия · ${p.plan.actions.map(operationName).join(", ") || "Нет"}</p>
+    <h3>Сверка названий полей</h3>
+    <p>
+      Сверка находит названия из каталога, ключи и явный список полей. Пожелания в свободной форме можно
+      сверить с исходным запросом.
+    </p>
+    ${list(
+      (p.comparison ?? []).map(
+        (r) =>
+          r.term +
+          " — " +
+          (r.included.length ? "включено: " + r.included.join(", ") : "не включено") +
+          (r.catalog.length
+            ? " · в каталоге: " + r.catalog.join(", ")
+            : " · точного совпадения в каталоге нет"),
+      ),
+    )}
+    ${Object.entries(p.changes).map(([k, v]) => {
+      const name = (x) => x.label ?? sources[x]?.label ?? operationName(x);
+      return v.added.length || v.removed.length
+        ? html`<p>
+            ${{ actions: "Операции", sources: "Источники", fields: "Поля", filters: "Фильтры" }[k]} ·
+            добавлено ${v.added.map(name).join(", ") || "—"} · убрано ${v.removed.map(name).join(", ") || "—"}
+          </p>`
+        : nothing;
+    })}
+    <h3>Как модель поняла задачу</h3>
+    ${["requested", "suggested", "questions"].map((k, i) =>
+      p.notes[k].length
+        ? html`<h4>
+              ${["Запрос в понимании модели", "Предложения модели", "Требует уточнения по мнению модели"][i]}
+            </h4>
+            ${list(p.notes[k])}`
+        : nothing,
+    )}`;
+}
 class ApprovalCard extends WorkspaceElement {
   async apply(p, button) {
     button.disabled = true;
@@ -245,21 +305,12 @@ class ApprovalCard extends WorkspaceElement {
       ${
         plan
           ? html`<label>Название вкладки<input name="title" .value=${plan.title} maxlength="72" /></label>
-              <p>${plan.description}</p>
-              ${["requested", "suggested", "questions"].map((k, i) =>
-                p.notes[k].length
-                  ? html`<h3>${["Запрошено", "Дополнительно", "Вопросы"][i]}</h3>
-                      <ul>
-                        ${p.notes[k].map((v) => html`<li>${v}</li>`)}
-                      </ul>`
-                  : nothing,
-              )}
+              ${planDetails(p)}
               <section class="tab-sample">
                 <h3>Предпросмотр вкладки</h3>
                 <data-blocks .plan=${plan} .preview=${true} .extra=${{}}></data-blocks>
                 ${plan.actions.map((id) => html`<button disabled>${c.actionLabels[id] ?? id}</button>`)}
               </section>
-              ${Object.entries(p.changes).map(([k, v]) => (v.added.length || v.removed.length ? html`<p>${{ actions: "Операции", sources: "Источники", fields: "Поля", filters: "Фильтры" }[k]} · добавлено ${v.added.map((x) => x.label ?? c.actionLabels[x] ?? c.sources[x]?.label ?? x).join(", ") || "—"} · убрано ${v.removed.map((x) => x.label ?? c.actionLabels[x] ?? c.sources[x]?.label ?? x).join(", ") || "—"}</p>` : nothing))}
               ${p.newFields.length ? html`<label><input type="checkbox" name="storage" /> Разрешаю сохранять поля ${p.newFields.map((f) => f.label + " (" + c.sources[f.source].label + ")").join(", ")}</label>` : nothing}`
           : p.preview?.map((t) => html`<pre>${t}</pre>`)
       }
@@ -371,7 +422,48 @@ class OfficeJournal extends WorkspaceElement {
 }
 class ConnectionStatus extends WorkspaceElement {
   render() {
-    return html`${this.config.canLogin && this.config.connections.codex !== "ready" ? html`<button ?disabled=${this.config.connections.codex === "signing_in"} @click=${() => this.command("login")}>Войти в ChatGPT</button>` : nothing}
+    const d = this.config.dictation;
+    return html`<section class="planner-settings">
+        <h2>Планирование вкладок</h2>
+        <p>
+          Модель выбирает поля и действия из каталога профиля. Сервер проверяет план, затем A2UI отображает
+          принятые компоненты.
+        </p>
+        <details>
+          <summary>Показать промпт планировщика</summary>
+          <pre>${this.config.plannerInstruction}</pre>
+        </details>
+        <button @click=${() => tabDialog(null, true)}>Попробовать создать вкладку</button>
+      </section>
+      <section class="dictation-settings">
+        <h2>Голосовая диктовка</h2>
+        <p role="status">${d?.message}</p>
+        ${
+          d?.phase !== "ready"
+            ? html`<button
+                ?disabled=${d?.phase === "installing"}
+                @click=${async (e) => {
+                  const btn = e.currentTarget;
+                  btn.disabled = true;
+                  try {
+                    await fetchData("/api/panel/dictation/install", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", "X-Frontsmith-Office": "1" },
+                      body: "{}",
+                    });
+                    await refresh();
+                  } catch (error) {
+                    showError(error);
+                    btn.disabled = false;
+                  }
+                }}
+              >
+                Подключить модуль диктовки
+              </button>`
+            : nothing
+        }
+      </section>
+      ${this.config.canLogin && this.config.connections.codex !== "ready" ? html`<button ?disabled=${this.config.connections.codex === "signing_in"} @click=${() => this.command("login")}>Войти в ChatGPT</button>` : nothing}
       <dl>
         ${Object.entries(this.config.connections ?? {}).map(
           ([k, v]) =>
@@ -553,11 +645,11 @@ function menu(id) {
     </div>`,
   );
 }
-async function tabDialog(id = null) {
+async function tabDialog(id = null, trial = false) {
   const ctx = id ? await fetchData("/api/panel/state?tab=" + id) : snapshot,
-    key = id ?? "+";
+    key = trial ? "trial" : (id ?? "+");
   modal(
-    id ? "Задача вкладки" : "Новая вкладка",
+    trial ? "Пробная вкладка" : id ? "Задача вкладки" : "Новая вкладка",
     html`<form
       @submit=${async (e) => {
         e.preventDefault();
@@ -567,6 +659,26 @@ async function tabDialog(id = null) {
         const submit = form.querySelector("[type=submit]");
         submit.disabled = true;
         try {
+          if (trial) {
+            const proposal = await post("tabTrial", { description: text }, ctx);
+            if (!form.isConnected || !dialog.open) return;
+            modal(
+              "Предпросмотр пробной вкладки",
+              html`<h3>${proposal.plan.title}</h3>
+                ${planDetails(proposal)}
+                <data-blocks .plan=${proposal.plan} .sampleOnly=${true} .preview=${true}></data-blocks>
+                <button @click=${() => tabDialog(null, true)}>Изменить описание</button>
+                <button
+                  @click=${() => {
+                    descriptions.set("+", text);
+                    tabDialog();
+                  }}
+                >
+                  Перейти к созданию
+                </button>`,
+            );
+            return;
+          }
           await post("tabPlan", { edit: id, description: text }, ctx);
           dismiss();
           if (route().tab !== ctx.tab.id) location.hash = "#/" + ctx.tab.id;
@@ -583,12 +695,16 @@ async function tabDialog(id = null) {
           required
           maxlength="6500"
           name="description"
+          aria-describedby="field-help"
           rows="6"
           @input=${(e) => descriptions.set(key, e.target.value)}
           .value=${descriptions.get(key) ?? (id ? ctx.tab.description : "")}
         ></textarea>
       </label>
       <p class="feedback" role="alert"></p>
+      <p id="field-help">
+        Чтобы сверить нужные колонки по названию, добавьте строку «Поля: …» и перечислите их через запятую.
+      </p>
       <button type="submit" class="accent-button">
         ${id ? "Сохранить описание · предпросмотр" : "Подготовить предпросмотр"}
       </button>
@@ -670,6 +786,18 @@ async function command(kind, params) {
       await post("reorder", { order: tabs });
       break;
     }
+    case "dictationSettings":
+      location.hash = "#/settings";
+      return;
+    case "transcribeDictation": {
+      const result = await fetchData("/api/panel/dictation/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Frontsmith-Office": "1" },
+        body: params.pcm,
+        signal: params.signal,
+      });
+      return result.text;
+    }
     case "tabMenu":
       return menu(params.id);
     case "tabPlanDialog":
@@ -711,7 +839,7 @@ root.addEventListener("workspace-command", (e) => {
   command(d.kind, d.params)
     .then(d.resolve)
     .catch((err) => {
-      showError(err);
+      if (d.kind !== "transcribeDictation") showError(err);
       d.reject(err);
     });
 });

@@ -4,7 +4,7 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { z } from "zod";
 import { catalogId } from "./schema.js";
-import { testDictationProvider } from "./dictation.js";
+import { voicePcm, insertSpeech, followDraftEdit } from "./dictation.js";
 
 export class WorkspaceElement extends A2uiLitElement {
   createRenderRoot() {
@@ -83,7 +83,14 @@ export class SectionChat extends WorkspaceElement {
     this.errors = new Map();
     this.atEnd = true;
     this.recording = null;
-    this.dictationProvider = testDictationProvider;
+    this.dictationProvider = null;
+  }
+  set dictationProvider(value) {
+    this._provider = value;
+    this.requestUpdate();
+  }
+  get dictationProvider() {
+    return this._provider;
   }
   get editor() {
     return this.querySelector("textarea");
@@ -158,9 +165,17 @@ export class SectionChat extends WorkspaceElement {
   }
   async dictate(c) {
     if (this.recording) return;
-    const provider = this.dictationProvider;
+    const provider = this.dictationProvider ?? {
+      needsAudio: true,
+      transcribe: async ({ audio, signal }) =>
+        this.command("transcribeDictation", { pcm: await voicePcm(audio), signal }),
+    };
     const session = {
       topic: c.topic,
+      start: this.editor.selectionStart,
+      end: this.editor.selectionEnd,
+      elapsed: 0,
+      level: 0,
       cancelled: false,
       media: null,
       chunks: [],
@@ -175,12 +190,39 @@ export class SectionChat extends WorkspaceElement {
         session.stream.getTracks().forEach((t) => t.stop());
         return;
       }
+      for (const track of session.stream.getAudioTracks())
+        track.addEventListener(
+          "ended",
+          () => {
+            if (this.recording === session) {
+              this.errors.set(c.topic, "Микрофон отключён. Повторите запись.");
+              this.stopVoice(true);
+            }
+          },
+          { once: true },
+        );
       session.media = new MediaRecorder(session.stream);
+      session.context = new AudioContext();
+      const meter = session.context.createAnalyser();
+      meter.fftSize = 256;
+      session.context.createMediaStreamSource(session.stream).connect(meter);
+      const samples = new Uint8Array(meter.fftSize);
+      const started = performance.now();
+      session.timer = setInterval(() => {
+        session.elapsed = Math.floor((performance.now() - started) / 1000);
+        meter.getByteTimeDomainData(samples);
+        session.level = Math.min(
+          1,
+          Math.sqrt(samples.reduce((sum, v) => sum + ((v - 128) / 128) ** 2, 0) / samples.length) * 4,
+        );
+        if (session.elapsed >= 120) this.stopVoice(false);
+        this.requestUpdate();
+      }, 150);
       session.media.ondataavailable = ({ data }) => {
         if (provider.needsAudio && !session.cancelled && data.size) session.chunks.push(data);
       };
       session.media.onstop = async () => {
-        session.stream.getTracks().forEach((t) => t.stop());
+        this.releaseMicrophone(session);
         try {
           if (!session.cancelled) {
             session.recognizing = true;
@@ -198,10 +240,13 @@ export class SectionChat extends WorkspaceElement {
             if (typeof transcript !== "string" || !transcript.trim())
               throw Error("Не удалось распознать речь. Можно повторить запись.");
             const current = this.draft(session.topic);
-            this.drafts.set(
-              session.topic,
-              current + (current && !/\s$/.test(current) ? " " : "") + transcript,
-            );
+            const result = insertSpeech(current, session.start, session.end, transcript);
+            this.drafts.set(session.topic, result.text);
+            this.requestUpdate();
+            await this.updateComplete;
+            if (this.config.topic === session.topic && this.editor && !session.cancelled) {
+              this.editor.setSelectionRange(result.caret, result.caret);
+            }
           }
         } catch (e) {
           if (!session.cancelled) this.errors.set(session.topic, e.message);
@@ -211,7 +256,6 @@ export class SectionChat extends WorkspaceElement {
           this.requestUpdate();
         }
       };
-      // The test provider discards every audio chunk locally.
       session.media.onerror = () => {
         session.cancelled = true;
         this.errors.set(session.topic, "Запись прервана.");
@@ -220,11 +264,18 @@ export class SectionChat extends WorkspaceElement {
       session.media.start();
       this.requestUpdate();
     } catch (e) {
-      session.stream?.getTracks().forEach((t) => t.stop());
+      this.releaseMicrophone(session);
+      if (session.cancelled || this.recording !== session) return;
       this.errors.set(c.topic, "Микрофон недоступен. Проверьте разрешение на запись.");
       this.recording = null;
       this.requestUpdate();
     }
+  }
+  releaseMicrophone(session) {
+    clearInterval(session.timer);
+    session.stream?.getTracks().forEach((t) => t.stop());
+    if (session.context && session.context.state !== "closed") session.context.close().catch(() => {});
+    session.context = null;
   }
   stopVoice(cancelled) {
     const r = this.recording;
@@ -235,10 +286,8 @@ export class SectionChat extends WorkspaceElement {
       r.chunks.length = 0;
     }
     if (r.media?.state === "recording") r.media.stop();
-    else if (cancelled) {
-      r.stream?.getTracks().forEach((t) => t.stop());
-      this.recording = null;
-    }
+    this.releaseMicrophone(r);
+    if (cancelled) this.recording = null;
     this.requestUpdate();
   }
   disconnectedCallback() {
@@ -326,7 +375,11 @@ export class SectionChat extends WorkspaceElement {
             rows="3"
             placeholder="Сообщение по этому разделу"
             .value=${this.draft(c.topic)}
-            @input=${(e) => this.drafts.set(c.topic, e.target.value)}
+            @input=${(e) => {
+              if (this.recording?.topic === c.topic)
+                followDraftEdit(this.recording, this.draft(c.topic), e.target.value);
+              this.drafts.set(c.topic, e.target.value);
+            }}
             @keydown=${(e) => {
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
@@ -351,22 +404,39 @@ export class SectionChat extends WorkspaceElement {
                   >
                     Завершить</button
                   ><button @click=${() => this.stopVoice(true)}>Отменить</button>`
-              : html`<button
-                  title=${"Диктовать · " + this.dictationProvider.label}
-                  aria-label="Диктовать"
-                  @click=${() => this.dictate(c)}
-                >
-                  🎙
-                </button>`
+              : !this.dictationProvider && c.dictation !== "ready"
+                ? c.dictation
+                  ? html`<button @click=${() => this.command("dictationSettings")}>
+                      Диктовка в настройках
+                    </button>`
+                  : nothing
+                : html`<button
+                    title=${"Диктовать · " + (this.dictationProvider?.label ?? "T-one")}
+                    aria-label="Диктовать"
+                    @click=${() => this.dictate(c)}
+                  >
+                    🎙
+                  </button>`
           }
           ${this.busy.has(c.topic) ? html`<button @click=${() => this.command("stopChat", { tab: c.tab, topic: c.topic })}>Остановить ответ</button>` : nothing}
           <button class="accent-button" ?disabled=${this.busy.has(c.topic)} @click=${() => this.send(c)}>
             ${this.busy.has(c.topic) ? "Ожидаем…" : "Отправить"}
           </button>
         </div>
-        <small
-          >${voice ? (voice.recognizing ? "Распознаём · " : "Идёт запись · ") : ""}${this.dictationProvider.label}</small
+        <span class="voice-status" role="status"
+          >${!voice ? "" : voice.recognizing ? "Распознаю…" : voice.media ? "Идёт запись" : "Запрашиваю микрофон…"}</span
         >
+        ${
+          voice?.media && !voice.recognizing
+            ? html`<span class="voice-level"
+                ><i aria-hidden="true"></i
+                ><meter aria-label="Уровень микрофона" min="0" max="1" .value=${voice.level}></meter>
+                <span role="timer"
+                  >${Math.floor(voice.elapsed / 60)}:${String(voice.elapsed % 60).padStart(2, "0")}</span
+                ></span
+              >`
+            : nothing
+        }
         ${this.errors.has(c.topic) ? html`<p class="feedback" role="alert">${this.errors.get(c.topic)}</p>` : nothing}
       </div>`;
   }

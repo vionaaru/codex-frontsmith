@@ -84,6 +84,15 @@ const runtime = {
         return { text: answer, modelText: answer };
       }
       const planner = text.includes('"catalog"') && text.includes('"description"');
+      if (planner && JSON.parse(text).description.includes("Проверка отклонения поля")) {
+        const answer = JSON.stringify({
+          title: "Проверка",
+          sources: ["customers"],
+          actions: [],
+          fields: [{ source: "customers", key: "phone", label: "Телефон", storage: true }],
+        });
+        return { text: answer, modelText: answer };
+      }
       const output = planner
         ? {
             title: "Выезды",
@@ -162,6 +171,17 @@ async function call(ctx, kind, params = {}, key = randomUUID()) {
 }
 
 try {
+  for (const name of ["install", "transcribe"]) {
+    const type = name === "install" ? "application/json" : "application/octet-stream";
+    const route = url + "/api/panel/dictation/" + name;
+    const post = async (headers, body) =>
+      (await fetch(route, { method: "POST", headers: { "content-type": type, ...headers }, body })).status;
+    assert.equal(await post({}, "{}"), 403);
+    assert.equal(await post({ "x-frontsmith-office": "1", origin: "https://other.invalid" }, "{}"), 403);
+    if (name === "install")
+      assert.equal(await post({ "x-frontsmith-office": "1" }, JSON.stringify({ url: "local" })), 400);
+    else assert.equal(await post({ "x-frontsmith-office": "1" }, Buffer.alloc(10)), 503);
+  }
   const company = await state("company"),
     tasks = await state("tasks"),
     services = await state("services"),
@@ -305,6 +325,28 @@ try {
   online = false;
   await assert.rejects(call(tasks, "tabPlan", { description: "Выезды" }), /ChatGPT/);
   online = true;
+  const settings = await state("settings");
+  const description = "  Выезды\nПоля: Задача, Срок, Код ворот  ";
+  const trial = await call(settings, "tabTrial", { description });
+  const prompt = JSON.parse(
+    settings.views.at(-1).createSurface.components.find((c) => c.component === "ConnectionStatus").config,
+  ).plannerInstruction;
+  assert.equal(runtime.host.context, prompt);
+  assert.equal(trial.plan.description, description);
+  assert.deepEqual(trial.comparison.find((f) => f.term === "задача").included, ["tasks.title"]);
+  assert.deepEqual(
+    trial.comparison.find((f) => f.term === "срок"),
+    { term: "срок", catalog: ["tasks.due_at"], included: [] },
+  );
+  assert.deepEqual(
+    trial.comparison.find((f) => f.term === "код ворот"),
+    { term: "код ворот", catalog: [], included: [] },
+  );
+  await assert.rejects(
+    call(settings, "tabTrial", { description: "Проверка отклонения поля" }),
+    /CustomerProvider.*Телефон/,
+  );
+  assert.deepEqual(await state("settings"), settings);
   const tabPreview = await call(tasks, "tabPlan", { description: "Работать с выездными задачами" });
   assert(!config(await state("tasks"), "navigation").tabs.some((t) => t.title === "Выезды"));
   const custom = await call(tasks, "apply", { proposal: tabPreview.id, title: "Выезды" });
@@ -357,7 +399,7 @@ try {
   );
   await checkBrowser({ root, url });
   console.log(
-    "PASS real Windows browser, dictation to draft, switching sections, keyboard divider, layout persistence, Prompt Manager preview, compact view and independent workspace package",
+    "PASS real Windows browser, dictation to draft, switching sections, keyboard divider, layout persistence, read-only planner prompt and field comparison, Prompt Manager preview, compact view and independent workspace package",
   );
   profile.blueprint = "auto-service";
   await writeFile(file, JSON.stringify(profile));

@@ -4,6 +4,12 @@ Frontsmith распространяется по лицензии MIT (`LICENSE`
 
 Лицензии и уведомления исходных авторов сохранены рядом с компонентами. Этот файл их не заменяет.
 
+## Модуль диктовки по выбору владельца
+
+T-one от T-Software DC использует Apache-2.0. Модель ONNX и словарь скачиваются из ревизии `106f3b0b32a9e107eb613312e4ebc61ff3d53926`. [Репозиторий модели](https://huggingface.co/t-tech/T-one/tree/106f3b0b32a9e107eb613312e4ebc61ff3d53926) · [Лицензия T-one](https://github.com/voicekit-team/T-one/blob/3c5b6c015038173840e62cea99e10cdb1c759116/LICENSE)
+
+Распознавание выполняет Microsoft ONNX Runtime 1.23.2 на CPU. Установщик извлекает код из официальных npm-пакетов `onnxruntime-node` и `onnxruntime-common`, проверяя SHA-512. Библиотеки Microsoft Visual C++ устанавливаются только в каталог модуля. Загружается архив msvc-runtime 14.44.35112 для Windows x64, закреплённый по SHA-256. [Лицензия ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/v1.23.2/LICENSE) · [Сторонние лицензии](https://github.com/microsoft/onnxruntime/blob/v1.23.2/ThirdPartyNotices.txt)
+
 ## Компоненты
 
 | Компонент | Версия | Лицензия | Правообладатель | В поставке |

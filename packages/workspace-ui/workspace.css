@@ -246,3 +246,9 @@ button.accent-button {
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+.voice-level { display:inline-flex; align-items:center; gap:.45rem; font-variant-numeric:tabular-nums }
+.voice-level i { width:.55rem; height:.55rem; border-radius:50%; background:currentColor; animation:voice-pulse 1.4s ease-in-out infinite }
+.voice-level meter { width:3.5rem }
+@keyframes voice-pulse { 50% { opacity:.45 } }
+@media (prefers-reduced-motion: reduce) { .voice-level i { animation:none } }

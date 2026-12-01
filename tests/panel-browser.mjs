@@ -111,6 +111,12 @@ async function exercise(mode) {
           throw Error("Контраст поля сообщения: " + mode);
       }
       if (backgrounds.size !== 2) throw Error("Поле ввода не реагирует на смену темы");
+      const chat = document.querySelector("workspace-chat");
+      chat.dictationProvider = {
+        label: "Сценарная диктовка",
+        needsAudio: false,
+        transcribe: async () => "Тестовая расшифровка",
+      };
       input(editor(), "Черновик компании");
       await click("Диктовать");
       await click("Завершить");
@@ -121,7 +127,6 @@ async function exercise(mode) {
       location.hash = "#/company";
       await until(() => active("Компания"), "Вкладка компании");
       if (!editor().value.includes("Черновик компании Тестовая")) throw Error("Потерян черновик");
-      const chat = document.querySelector("workspace-chat");
       const previous = chat.dictationProvider;
       let finish;
       chat.dictationProvider = {
@@ -148,8 +153,18 @@ async function exercise(mode) {
       chat.dictationProvider = previous;
       const beforeCancel = editor().value;
       await click("Диктовать");
+      const tracks = await until(() => chat.recording?.stream?.getTracks(), "Доступ к микрофону");
       await click("Отменить");
       await until(() => !chat.recording, "Отмена диктовки");
+      if (tracks.some((t) => t.readyState !== "ended")) throw Error("Микрофон не освобождён");
+      await click("Диктовать");
+      const lost = await until(() => chat.recording?.stream?.getAudioTracks()[0], "Запись перед отключением");
+      lost.dispatchEvent(new Event("ended"));
+      await until(
+        () => !chat.recording && chat.innerText.includes("Микрофон отключён"),
+        "Отключение устройства",
+      );
+      if (lost.readyState !== "ended") throw Error("Потерянный микрофон не освобождён");
       if (editor().value !== beforeCancel) throw Error("Отмена повредила ввод");
       const media = navigator.mediaDevices,
         originalCapture = media.getUserMedia;
@@ -219,6 +234,53 @@ async function exercise(mode) {
       if (Number(divider.getAttribute("aria-valuenow")) <= before) throw Error("Разделитель с клавиатуры");
       if (Math.abs(editor().getBoundingClientRect().bottom - inputBottom) > 1)
         throw Error("Поле ввода сдвинулось при изменении высоты");
+      location.hash = "#/settings";
+      await until(() => active("Настройки"), "Настройки");
+      const promptBox = await until(() => document.querySelector(".planner-settings details"), "Промпт");
+      promptBox.querySelector("summary").click();
+      const plannerState = await (await fetch("/api/panel/state?tab=settings")).json();
+      const plannerConfig = JSON.parse(
+        plannerState.data.views
+          .flatMap((v) => v.createSurface.components)
+          .find((c) => c.component === "ConnectionStatus").config,
+      );
+      if (!promptBox.open || promptBox.querySelector("pre").textContent !== plannerConfig.plannerInstruction)
+        throw Error("Промпт скрыт");
+      const beforeTrial = nav();
+      await click("Попробовать создать вкладку");
+      const trialInput = await until(
+        () => document.querySelector("dialog [name=description]"),
+        "Описание пробы",
+      );
+      const request = "  Выезды\nПоля: Задача, Срок, Код ворот  ";
+      input(trialInput, request);
+      await click("Подготовить предпросмотр");
+      const trial = await until(
+        () => document.querySelector("dialog .planner-description"),
+        "Пробный предпросмотр",
+      );
+      if (trial.textContent !== request) throw Error("Изменён исходный запрос");
+      const trialText = document.querySelector("dialog").innerText;
+      for (const text of [
+        "задача — включено: tasks.title",
+        "срок — не включено · в каталоге: tasks.due_at",
+        "код ворот — не включено · точного совпадения в каталоге нет",
+        "Как модель поняла задачу",
+      ])
+        if (!trialText.includes(text)) throw Error("Нет результата сравнения: " + text);
+      if (JSON.stringify(nav()) !== JSON.stringify(beforeTrial)) throw Error("Проба создала вкладку");
+      await click("Изменить описание");
+      const retry = document.querySelector("dialog [name=description]");
+      if (retry.value !== request) throw Error("Потерян исходный запрос");
+      input(retry, "Проверка отклонения поля");
+      await click("Подготовить предпросмотр");
+      await until(
+        () => document.querySelector("dialog .feedback")?.innerText.includes("CustomerProvider"),
+        "Причина отклонения",
+      );
+      await click("Закрыть окно", document.querySelector("dialog"));
+      location.hash = "#/company";
+      await until(() => active("Компания"), "Возврат к обычному созданию");
       await click("Создать вкладку");
       const desc = await until(
         () => document.querySelector("dialog textarea[name=description]"),

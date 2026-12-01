@@ -11,7 +11,7 @@ import {
   officeCatalogId,
   surface,
 } from "./catalog.mjs";
-import { operatorContext, operatorInstruction, planTab, sources } from "./planner.mjs";
+import { operatorContext, operatorInstruction, plannerInstruction, planTab, sources } from "./planner.mjs";
 import { prepareAction, applyAction } from "./actions.mjs";
 import { workSurface, validateSurfaces } from "./surfaces.mjs";
 import { operatorRecords } from "./operator-records.mjs";
@@ -27,6 +27,7 @@ export class OfficePanel {
     ai = () => null,
     connections = () => ({ codex: "unavailable" }),
     site = () => null,
+    dictationStatus = () => ({ phase: "missing" }),
     beginLogin = null,
     openPreview = null,
     now = () => new Date(),
@@ -39,6 +40,7 @@ export class OfficePanel {
       ai,
       connections,
       site,
+      dictationStatus,
       beginLogin,
       openPreview,
       now,
@@ -149,6 +151,7 @@ export class OfficePanel {
           plan: body.plan,
           changes: body.changes,
           notes: body.notes,
+          comparison: body.comparison ?? [],
           newFields: body.newFields,
         };
       return {
@@ -202,12 +205,14 @@ export class OfficePanel {
           topic: topic.id,
           topics,
           messages,
-          dictation: "test",
+          dictation: this.dictationStatus().phase,
         }),
         workSurface({
           tab,
           progress,
           brandStatus,
+          plannerInstruction,
+          dictation: this.dictationStatus(),
           canLogin: !!this.beginLogin,
           nativePreview: !!this.openPreview,
           activity: tab.id === "journal" ? this.store.activity() : [],
@@ -227,6 +232,10 @@ export class OfficePanel {
   }
   async request(body) {
     if (!uuid(body.requestId)) throw problem("Требуется ключ запроса.");
+    if (body.kind === "tabTrial") {
+      if (body.tab !== "settings") throw problem("Пробный предпросмотр доступен в настройках.", 403);
+      return this.planDescription(body.description, null);
+    }
     if (body.kind === "search" || body.kind === "artifact") return this.dispatch(body);
     const hash = digest(JSON.stringify(body)),
       key = body.requestId;
@@ -286,6 +295,14 @@ export class OfficePanel {
     this.running.set(key, work);
     return work;
   }
+  planDescription(description, previous) {
+    return planTab({
+      description,
+      previous,
+      modules: officeModules(this.profile()),
+      ask: async (i, q) => (await this.ask(i, q)).text,
+    });
+  }
   async dispatch(body) {
     const { kind } = body;
     const tab = this.tab(body.tab),
@@ -336,12 +353,7 @@ export class OfficePanel {
     }
     if (kind === "tabPlan") {
       const previous = body.edit ? this.tab(body.edit) : null;
-      const proposal = await planTab({
-        previous,
-        description: body.description,
-        modules: officeModules(this.profile()),
-        ask: async (i, q) => (await this.ask(i, q)).text,
-      });
+      const proposal = await this.planDescription(body.description, previous);
       return store.proposal(topic, "tab", {
         ...proposal,
         target: previous?.id ?? "tab-" + randomUUID(),

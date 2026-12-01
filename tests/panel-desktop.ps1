@@ -41,12 +41,8 @@ for ($run = 1; $run -le 2; $run++) {
     $null = Wait-Control 'Создать вкладку' 'Button'
     $null = Wait-Control 'Сослаться на обсуждение' 'Button'
     if($run -eq 1){
-      Invoke-Control (Wait-Control 'Диктовать' 'Button')
-      Invoke-Control (Wait-Control 'Завершить' 'Button')
-      $field=Wait-Control 'Сообщение' 'Edit'
-      $until=[DateTime]::UtcNow.AddSeconds(10)
-      do { $value=$field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value; if($value -match 'Тестовая расшифровка'){break}; Start-Sleep -Milliseconds 150 } until ([DateTime]::UtcNow -gt $until)
-      if($value -notmatch 'Тестовая расшифровка'){throw 'WebView2 не вернул тестовый черновик'}
+      Invoke-Control (Wait-Control 'Диктовка в настройках' 'Button')
+      $null = Wait-Control 'Подключить модуль диктовки' 'Button'
     }
     $profile=Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $env:FRONTSMITH_BUSINESS_ROOT 'business.json') | ConvertFrom-Json
     if($profile.businessName -ne $wanted){throw 'Не сохранился профиль компании'}

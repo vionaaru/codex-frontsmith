@@ -139,7 +139,7 @@ export async function exerciseDictationTurn(saved) {
     set(editor(), "Незаконченная заметка Б");
     finishTranscript(spoken);
     await wait(
-      () => !document.querySelector(".composer").innerText.includes("Распознаём"),
+      () => !document.querySelector(".composer").innerText.includes("Распознаю…"),
       "Завершение диктовки при открытом B",
     );
     same(editor().value, "Незаконченная заметка Б", "Черновик B при диктовке в A");

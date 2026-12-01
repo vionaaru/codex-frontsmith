@@ -120,6 +120,13 @@ connection-status button {
   padding: 14px;
   margin: 10px 0;
 }
+.planner-settings pre,
+.planner-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.planner-settings details { margin-block: .6rem; }
+.planner-settings summary { cursor: pointer; }
 .proposal pre,
 dialog pre {
   font: inherit;
